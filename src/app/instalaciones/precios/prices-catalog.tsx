@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { mergeQuoteItem, readQuoteDraft, saveQuoteDraft, subscribeQuoteDraft, type QuoteItem } from '@/lib/quoteDraft';
 
@@ -16,6 +16,7 @@ type Choice = { id: number; nombre: string };
 const currency = (amount: number, code: 'GTQ' | 'USD') => new Intl.NumberFormat('es-GT', { style: 'currency', currency: code }).format(Number(amount));
 const date = (value: string) => new Intl.DateTimeFormat('es-GT', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${value}T12:00:00`));
 const ageInDays = (value: string) => Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(`${value}T12:00:00`).getTime()) / 86400000);
+const todayInGuatemala = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Guatemala' }).format(new Date());
 
 export default function PricesCatalog({ role }: { role: 'admin' | 'ventas' }) {
   const supabase = useMemo(() => createClient(), []);
@@ -34,6 +35,10 @@ export default function PricesCatalog({ role }: { role: 'admin' | 'ventas' }) {
   const [error, setError] = useState('');
   const [quoteItems, setQuoteItems] = useState<QuoteItem[]>([]);
   const [quoteNotice, setQuoteNotice] = useState('');
+  const [manualOpen, setManualOpen] = useState(false);
+  const [manualBusy, setManualBusy] = useState(false);
+  const [manualError, setManualError] = useState('');
+  const [manualNotice, setManualNotice] = useState('');
 
   async function load() {
     setLoading(true); setError('');
@@ -88,6 +93,35 @@ export default function PricesCatalog({ role }: { role: 'admin' | 'ventas' }) {
     setQuoteNotice('Producto agregado al borrador de cotización.');
   }
 
+  async function addManualPrice(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    setManualBusy(true); setManualError(''); setManualNotice('');
+    let response: Response;
+    try {
+      response = await fetch('/api/instalaciones/precios', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          categoria: form.get('categoria'), marca: form.get('marca'), modelo: form.get('modelo'),
+          nombre: form.get('nombre'), descripcion: form.get('descripcion'), proveedor_id: form.get('proveedor_id'),
+          tipo: form.get('tipo'), precio: form.get('precio'), moneda: form.get('moneda'), incluye_iva: form.get('incluye_iva'),
+          vigente_desde: form.get('vigente_desde'), vigente_hasta: form.get('vigente_hasta'), condiciones: form.get('condiciones'),
+        }),
+      });
+    } catch {
+      setManualBusy(false); setManualError('No se pudo conectar con el servidor. Inténtalo de nuevo.');
+      return;
+    }
+    const result = await response.json().catch(() => ({}));
+    setManualBusy(false);
+    if (!response.ok) { setManualError(result.error || 'No se pudo agregar el producto.'); return; }
+    formElement.reset();
+    setManualOpen(false);
+    setManualNotice('Producto agregado. El precio quedó pendiente de revisión.');
+  }
+
   async function openProduct(row: PriceRow) {
     setSelected(row); setHistory([]); setHistoryLoading(true); setError('');
     const result = await supabase.from('historial_precios').select('precio_id,precio,costo_compra,moneda,proveedor,tipo,incluye_iva,vigente_desde,vigente_hasta,condiciones,documento_id')
@@ -115,6 +149,23 @@ export default function PricesCatalog({ role }: { role: 'admin' | 'ventas' }) {
 
   return <div className="installation-page">
     <div className="installation-page-heading"><div><span className="installation-eyebrow">CATÁLOGO</span><h1>Precios</h1><p>Consulta precios vigentes, compara opciones y arma tu cotización sin necesidad del bot.</p></div><a className="installation-primary-link price-draft-link" href="/instalaciones/cotizaciones">Ver borrador{quoteItems.length ? ` (${quoteItems.length})` : ''} <span>→</span></a></div>
+    {role === 'admin' && <div className="price-manual-trigger"><button className="installation-primary-link" type="button" onClick={() => { setManualOpen((open) => !open); setManualError(''); }}>Agregar producto manualmente <span>＋</span></button></div>}
+    {manualNotice && <p className="price-draft-notice" role="status">{manualNotice} <a href="/instalaciones/precios/revision">Ir a revisión</a></p>}
+    {manualError && <div className="installation-alert" role="alert">{manualError}</div>}
+    {manualOpen && <section className="price-manual-panel" aria-label="Alta manual de producto"><div className="price-manual-heading"><div><span className="installation-eyebrow">ALTA INDIVIDUAL</span><h2>Agregar producto y costo</h2><p>Se guardará como pendiente de revisión antes de aparecer en el catálogo.</p></div><button className="price-modal-close" type="button" aria-label="Cerrar formulario" onClick={() => setManualOpen(false)}>×</button></div><form className="price-manual-form" onSubmit={addManualPrice}>
+      <label>Categoría<select name="categoria" required defaultValue=""><option value="" disabled>Selecciona una categoría</option>{categories.map((item) => <option value={item.nombre} key={item.id}>{item.nombre}</option>)}</select></label>
+      <label>Nombre del producto<input name="nombre" required maxLength={180} placeholder="Ej. Cámara IP para exterior" /></label>
+      <label>Marca <span>Opcional</span><input name="marca" maxLength={100} /></label><label>Modelo <span>Opcional</span><input name="modelo" maxLength={120} /></label>
+      <label className="price-manual-wide">Descripción <span>Opcional</span><textarea name="descripcion" maxLength={1000} rows={2} /></label>
+      <label>Proveedor<select name="proveedor_id" defaultValue=""><option value="">Sin proveedor</option>{providers.map((item) => <option value={item.id} key={item.id}>{item.nombre}</option>)}</select></label>
+      <label>Costo unitario<input name="precio" type="number" min="0" max="10000000" step="0.01" required placeholder="0.00" /></label>
+      <label>Moneda<select name="moneda" defaultValue="GTQ"><option value="GTQ">GTQ · Quetzales</option><option value="USD">USD · Dólares</option></select></label>
+      <label>Tipo<select name="tipo" defaultValue="lista"><option value="lista">Precio de lista</option><option value="promocion">Promoción</option></select></label>
+      <label>IVA<select name="incluye_iva" defaultValue=""><option value="">No especificado</option><option value="true">Incluye IVA</option><option value="false">No incluye IVA</option></select></label>
+      <label>Vigente desde<input name="vigente_desde" type="date" required defaultValue={todayInGuatemala()} /></label><label>Vigente hasta <span>Opcional</span><input name="vigente_hasta" type="date" /></label>
+      <label className="price-manual-wide">Condiciones <span>Opcional</span><textarea name="condiciones" maxLength={500} rows={2} placeholder="Compra mínima, garantía u otra condición" /></label>
+      <div className="price-manual-actions"><button type="button" className="review-secondary" onClick={() => setManualOpen(false)}>Cancelar</button><button className="review-approve" type="submit" disabled={manualBusy}>{manualBusy ? 'Guardando…' : 'Guardar para revisión'}</button></div>
+    </form></section>}
     {quoteNotice && <p className="price-draft-notice" role="status">{quoteNotice}</p>}
     <section className="price-toolbar" aria-label="Filtros de precios">
       <label className="price-search">Buscar producto<input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Marca, modelo o nombre" /></label>
