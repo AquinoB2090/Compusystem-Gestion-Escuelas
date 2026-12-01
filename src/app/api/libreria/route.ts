@@ -16,6 +16,17 @@ const parseMoney=(value:unknown)=>{const amount=Number(value);return Number.isFi
 export async function GET(request:Request) {
   const auth=await authorize();if('error' in auth)return auth.error;
   const params=new URL(request.url).searchParams;
+  if(params.get('vista')==='movimientos'){
+    const page=Math.max(1,Number(params.get('page'))||1),pageSize=Math.min(100,Math.max(1,Number(params.get('pageSize'))||50));
+    let movementsQuery=auth.supabase.from('libreria_movimientos_stock').select('id,articulo_id,tipo,cantidad,stock_anterior,stock_nuevo,motivo,venta_id,creado_en,libreria_articulos(nombre,codigo),perfiles(nombre)',{count:'exact'}).order('creado_en',{ascending:false}).range((page-1)*pageSize,page*pageSize-1);
+    const articleId=Number(params.get('articulo'));if(Number.isSafeInteger(articleId)&&articleId>0)movementsQuery=movementsQuery.eq('articulo_id',articleId);
+    if(['entrada','salida_venta','ajuste','devolucion'].includes(params.get('tipo')||''))movementsQuery=movementsQuery.eq('tipo',params.get('tipo'));
+    if(params.get('desde'))movementsQuery=movementsQuery.gte('creado_en',`${params.get('desde')}T00:00:00-06:00`);
+    if(params.get('hasta'))movementsQuery=movementsQuery.lt('creado_en',`${params.get('hasta')}T00:00:00-06:00`);
+    const [movements,items]=await Promise.all([movementsQuery,auth.supabase.from('libreria_articulos').select('id,codigo,nombre,stock_actual,activo').order('nombre').limit(5000)]);
+    if(movements.error||items.error)return NextResponse.json({error:movements.error?.message||items.error?.message},{status:500});
+    return NextResponse.json({movimientos:movements.data??[],articulos:items.data??[],total:movements.count??0,pagina:page,tamano:pageSize});
+  }
   const page=Math.max(1,Number(params.get('page'))||1),pageSize=Math.min(100,Math.max(1,Number(params.get('pageSize'))||20));
   const allowedSort=['nombre','codigo','precio_venta','stock_actual','creado_en','actualizado_en'];
   const sort=params.get('sort')||'nombre',ascending=params.get('direction')!=='desc';
@@ -41,6 +52,12 @@ export async function POST(request:Request) {
     if(!Array.isArray(body.items))return NextResponse.json({error:'Agrega artículos a la venta.'},{status:400});
     const {data,error}=await auth.supabase.rpc('libreria_registrar_venta',{p_items:body.items,p_notas:cleanText(body.notas,500)||null});
     if(error)return NextResponse.json({error:error.message},{status:400});return NextResponse.json({venta:data},{status:201});
+  }
+  if(body.accion==='movimiento'){
+    const articleId=Number(body.articulo_id),quantity=Number(body.cantidad),type=cleanText(body.tipo,20),reason=cleanText(body.motivo,500);
+    if(!Number.isSafeInteger(articleId)||articleId<1||!Number.isSafeInteger(quantity)||quantity===0||!['entrada','ajuste','devolucion'].includes(type))return NextResponse.json({error:'Revisa el artículo, tipo y cantidad del movimiento.'},{status:400});
+    const {data,error}=await auth.supabase.rpc('libreria_mover_stock',{p_articulo_id:articleId,p_tipo:type,p_cantidad:quantity,p_motivo:reason||null});
+    if(error)return NextResponse.json({error:error.message},{status:400});return NextResponse.json({movimiento:data},{status:201});
   }
   if(body.accion==='categoria'){
     const nombre=cleanText(body.nombre,100);if(!nombre)return NextResponse.json({error:'Escribe el nombre de la categoría.'},{status:400});

@@ -4,6 +4,7 @@ import ModuleNavbar from '../ui/ModuleNavbar';
 import '../taller/taller.css';
 import './libreria.css';
 import './libreria-catalog.css';
+import './libreria-movements.css';
 
 export const metadata = { title: 'Librería · Compusystem', description: 'Inventario de útiles escolares y control de ventas.' };
 
