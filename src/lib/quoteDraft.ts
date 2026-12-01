@@ -9,6 +9,7 @@ export type QuoteItem = {
   proveedor: string | null;
   quantity: number;
   unit_price: number;
+  purchase_price?: number | null;
   moneda: 'GTQ' | 'USD';
   line_total: number;
   condiciones: string | null;
@@ -29,6 +30,7 @@ function isQuoteItem(value: unknown): value is QuoteItem {
   return finiteNumber(item.precio_id) !== null
     && finiteNumber(item.producto_id) !== null
     && finiteNumber(item.unit_price) !== null
+    && (item.purchase_price === undefined || item.purchase_price === null || finiteNumber(item.purchase_price) !== null)
     && typeof item.descripcion === 'string'
     && typeof item.categoria === 'string'
     && (item.proveedor === null || typeof item.proveedor === 'string')

@@ -9,7 +9,7 @@ import { createClient } from '@/lib/supabase/client';
 import { clearQuoteDraft, mergeQuoteItem, readQuoteDraft, saveQuoteDraft, subscribeQuoteDraft, type QuoteItem } from '@/lib/quoteDraft';
 
 type ChatMessage = { role: 'user' | 'assistant'; content: string };
-type QuoteSuggestion = { precio_id: number; producto_id: number; categoria: string; descripcion: string; proveedor: string | null; precio: number; moneda: 'GTQ' | 'USD'; condiciones: string | null };
+type QuoteSuggestion = { precio_id: number; producto_id: number; categoria: string; descripcion: string; proveedor: string | null; precio: number; costo_compra?: number | null; moneda: 'GTQ' | 'USD'; condiciones: string | null };
 type QuoteResult = { message: string; questions: string[]; ready: boolean; items: QuoteItem[]; suggestions: QuoteSuggestion[] };
 
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Guatemala' }).format(new Date());
@@ -108,6 +108,7 @@ export default function QuoteAssistant({ salesperson }: { salesperson: string })
       proveedor: product.proveedor,
       quantity: 1,
       unit_price: Number(product.precio),
+      purchase_price: product.costo_compra == null ? null : Number(product.costo_compra),
       moneda: product.moneda,
       condiciones: product.condiciones,
       option_group: null,
@@ -256,7 +257,7 @@ export default function QuoteAssistant({ salesperson }: { salesperson: string })
         {!items.length ? <div className="quote-empty"><span>＋</span><b>Aún no hay productos</b><small>Agrega productos desde Precios o describe lo que necesitas en el chat.</small><a className="installation-primary-link" href="/instalaciones/precios">Ir a Precios <span>→</span></a></div> : <div className="quote-items-list">
           {groups.map((group) => <section className="quote-option-group" key={group.label}>
             {hasAlternatives && <h3 className="quote-option-heading">{group.label}</h3>}
-            {group.items.map((item) => <article className="quote-item-row" key={`${item.precio_id}-${group.label}`}><div className="quote-item-name"><b>{item.descripcion}</b><small>{item.categoria}{item.proveedor ? ` · ${item.proveedor}` : ''}</small>{item.condiciones && <small>{item.condiciones}</small>}<label className="quote-item-margin">Margen de venta (%)<input type="number" min={0} max={9999} step="0.01" value={margins[marginKey(item)] ?? '0'} onChange={(event) => changeMargin(item, event.target.value)} /></label></div><label className="quote-quantity">Cant.<input type="number" min={1} max={10000} step={1} value={item.quantity} onChange={(event) => changeQuantity(item.precio_id, item.option_group, event.target.value)} /></label><div className="quote-item-price"><small>{money(priceWithMargin(item), item.moneda)} c/u</small><b>{money(item.quantity * priceWithMargin(item), item.moneda)}</b></div></article>)}
+            {group.items.map((item) => <article className="quote-item-row" key={`${item.precio_id}-${group.label}`}><div className="quote-item-name"><b>{item.descripcion}</b><small>{item.categoria}{item.proveedor ? ` · ${item.proveedor}` : ''}</small>{item.condiciones && <small>{item.condiciones}</small>}{item.purchase_price !== null && item.purchase_price !== undefined && <small className="quote-purchase-price">Compra: {money(item.purchase_price, item.moneda)}</small>}<label className="quote-item-margin">Margen de venta (%)<input type="number" min={0} max={9999} step="0.01" value={margins[marginKey(item)] ?? '0'} onChange={(event) => changeMargin(item, event.target.value)} /></label></div><label className="quote-quantity">Cant.<input type="number" min={1} max={10000} step={1} value={item.quantity} onChange={(event) => changeQuantity(item.precio_id, item.option_group, event.target.value)} /></label><div className="quote-item-price"><small>{money(priceWithMargin(item), item.moneda)} c/u</small><b>{money(item.quantity * priceWithMargin(item), item.moneda)}</b></div></article>)}
             <div className="quote-option-total"><span>{hasAlternatives ? `Total ${group.label}` : 'Total'}</span><b>{money(totalFor(group.items), group.items[0].moneda)}</b></div>
           </section>)}
           <small className="quote-no-tax">No se agrega IVA.</small>
