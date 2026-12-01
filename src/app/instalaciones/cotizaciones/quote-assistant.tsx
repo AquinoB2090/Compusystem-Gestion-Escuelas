@@ -26,7 +26,7 @@ export default function QuoteAssistant({ salesperson }: { salesperson: string })
   const [ready, setReady] = useState(false);
   const [customer, setCustomer] = useState('');
   const [nit, setNit] = useState('');
-  const [margin, setMargin] = useState('0');
+  const [margins, setMargins] = useState<Record<string, string>>({});
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -50,9 +50,11 @@ export default function QuoteAssistant({ salesperson }: { salesperson: string })
     items: items.filter((item) => (item.option_group || 'Cotización') === label),
   }));
   const hasAlternatives = groups.length > 1 && groups.some((group) => group.label !== 'Cotización');
-  const marginPercent = Math.min(9999, Math.max(0, Number(margin) || 0));
-  const priceWithMargin = (price: number) => Math.round(price * (1 + marginPercent / 100) * 100) / 100;
-  const totalFor = (groupItems: QuoteItem[]) => groupItems.reduce((sum, item) => sum + item.quantity * priceWithMargin(item.unit_price), 0);
+  const marginKey = (item: QuoteItem) => `${item.precio_id}|${item.option_group ?? ''}`;
+  const marginFor = (item: QuoteItem) => Math.min(9999, Math.max(0, Number(margins[marginKey(item)] ?? 0) || 0));
+  const priceWithMargin = (item: QuoteItem) => Math.round(item.unit_price * (1 + marginFor(item) / 100) * 100) / 100;
+  const totalFor = (groupItems: QuoteItem[]) => groupItems.reduce((sum, item) => sum + item.quantity * priceWithMargin(item), 0);
+  const changeMargin = (item: QuoteItem, value: string) => setMargins((current) => ({ ...current, [marginKey(item)]: value }));
   const hasMixedCurrency = (list: QuoteItem[]) => [...new Set(list.map((item) => item.moneda))].length > 1;
 
   async function sendMessage(event: FormEvent) {
@@ -150,7 +152,7 @@ export default function QuoteAssistant({ salesperson }: { salesperson: string })
           cell('Descripción', { bold: true, fill: 'EEF1F8' }), cell('Cantidad', { bold: true, align: AlignmentType.CENTER, fill: 'EEF1F8' }), cell('Precio unitario', { bold: true, align: AlignmentType.RIGHT, fill: 'EEF1F8' }), cell('Total', { bold: true, align: AlignmentType.RIGHT, fill: 'EEF1F8' }),
         ] });
         const dataRows = groupItems.map((item) => new TableRow({ children: [
-          cell(item.descripcion), cell(String(item.quantity), { align: AlignmentType.CENTER }), cell(money(priceWithMargin(item.unit_price), item.moneda), { align: AlignmentType.RIGHT }), cell(money(item.quantity * priceWithMargin(item.unit_price), item.moneda), { align: AlignmentType.RIGHT }),
+          cell(item.descripcion), cell(String(item.quantity), { align: AlignmentType.CENTER }), cell(money(priceWithMargin(item), item.moneda), { align: AlignmentType.RIGHT }), cell(money(item.quantity * priceWithMargin(item), item.moneda), { align: AlignmentType.RIGHT }),
         ] }));
         return new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, columnWidths: [4800, 1000, 2200, 2080], rows: [headerRow, ...dataRows] });
       };
@@ -211,7 +213,7 @@ export default function QuoteAssistant({ salesperson }: { salesperson: string })
         autoTable(pdf, {
           startY: y,
           head: [['Descripción', 'Cantidad', 'Precio unitario', 'Total']],
-          body: group.items.map((item) => [item.descripcion, String(item.quantity), money(priceWithMargin(item.unit_price), item.moneda), money(item.quantity * priceWithMargin(item.unit_price), item.moneda)]),
+          body: group.items.map((item) => [item.descripcion, String(item.quantity), money(priceWithMargin(item), item.moneda), money(item.quantity * priceWithMargin(item), item.moneda)]),
           theme: 'grid',
           headStyles: { fillColor: [238, 241, 248], textColor: [32, 39, 71] },
           styles: { font: 'helvetica', fontSize: 9, cellPadding: 2.5 },
@@ -251,11 +253,10 @@ export default function QuoteAssistant({ salesperson }: { salesperson: string })
         <div className="quote-draft-heading"><div><span className="installation-eyebrow">BORRADOR</span><h2>Detalle de cotización</h2></div><span className={`quote-draft-status ${ready ? 'quote-status-ready' : ''}`}>{ready ? 'Listo para revisar' : items.length ? 'Borrador parcial' : 'En preparación'}</span><button className="quote-clear-button" type="button" onClick={clearDraft} disabled={!items.length}>Vaciar</button></div>
         {notice && <p className="quote-draft-notice" role="status">{notice}</p>}
         <div className="quote-customer-fields"><label>Cliente<input value={customer} onChange={(event) => setCustomer(event.target.value)} placeholder="Nombre del cliente" maxLength={160} /></label><label>NIT <span>Opcional</span><input value={nit} onChange={(event) => setNit(event.target.value)} placeholder="NIT" maxLength={40} /></label></div>
-        <label className="quote-margin-field">Margen de venta (%)<input type="number" min="0" max="9999" step="0.01" value={margin} onChange={(event) => setMargin(event.target.value)} /><small>Se aplica sobre los precios del catálogo para esta cotización.</small></label>
         {!items.length ? <div className="quote-empty"><span>＋</span><b>Aún no hay productos</b><small>Agrega productos desde Precios o describe lo que necesitas en el chat.</small><a className="installation-primary-link" href="/instalaciones/precios">Ir a Precios <span>→</span></a></div> : <div className="quote-items-list">
           {groups.map((group) => <section className="quote-option-group" key={group.label}>
             {hasAlternatives && <h3 className="quote-option-heading">{group.label}</h3>}
-            {group.items.map((item) => <article className="quote-item-row" key={`${item.precio_id}-${group.label}`}><div className="quote-item-name"><b>{item.descripcion}</b><small>{item.categoria}{item.proveedor ? ` · ${item.proveedor}` : ''}</small>{item.condiciones && <small>{item.condiciones}</small>}</div><label className="quote-quantity">Cant.<input type="number" min={1} max={10000} step={1} value={item.quantity} onChange={(event) => changeQuantity(item.precio_id, item.option_group, event.target.value)} /></label><div className="quote-item-price"><small>{money(priceWithMargin(item.unit_price), item.moneda)} c/u</small><b>{money(item.quantity * priceWithMargin(item.unit_price), item.moneda)}</b></div></article>)}
+            {group.items.map((item) => <article className="quote-item-row" key={`${item.precio_id}-${group.label}`}><div className="quote-item-name"><b>{item.descripcion}</b><small>{item.categoria}{item.proveedor ? ` · ${item.proveedor}` : ''}</small>{item.condiciones && <small>{item.condiciones}</small>}<label className="quote-item-margin">Margen de venta (%)<input type="number" min={0} max={9999} step="0.01" value={margins[marginKey(item)] ?? '0'} onChange={(event) => changeMargin(item, event.target.value)} /></label></div><label className="quote-quantity">Cant.<input type="number" min={1} max={10000} step={1} value={item.quantity} onChange={(event) => changeQuantity(item.precio_id, item.option_group, event.target.value)} /></label><div className="quote-item-price"><small>{money(priceWithMargin(item), item.moneda)} c/u</small><b>{money(item.quantity * priceWithMargin(item), item.moneda)}</b></div></article>)}
             <div className="quote-option-total"><span>{hasAlternatives ? `Total ${group.label}` : 'Total'}</span><b>{money(totalFor(group.items), group.items[0].moneda)}</b></div>
           </section>)}
           <small className="quote-no-tax">No se agrega IVA.</small>
