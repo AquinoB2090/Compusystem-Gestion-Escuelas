@@ -2,12 +2,6 @@ import { NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/supabase/admin';
 
 const text = (value: unknown, max: number) => typeof value === 'string' ? value.trim().slice(0, max) : '';
-const validDate = (value: string) => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(`${value}T12:00:00Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
-};
-
 export async function POST(request: Request) {
   const admin = await requireAdmin();
   if ('error' in admin) return admin.error;
@@ -26,19 +20,13 @@ export async function POST(request: Request) {
   const modelo = text(body.modelo, 120) || null;
   const nombre = text(body.nombre, 180);
   const descripcion = text(body.descripcion, 1000) || null;
-  const condiciones = text(body.condiciones, 500) || null;
-  const tipo = body.tipo;
   const moneda = body.moneda;
   const precio = Number(body.precio);
-  const vigenteDesde = text(body.vigente_desde, 10);
-  const vigenteHasta = text(body.vigente_hasta, 10) || null;
-  const incluyeIva = body.incluye_iva === 'true' ? true : body.incluye_iva === 'false' ? false : null;
   const proveedorRaw = text(body.proveedor_id, 20);
   const proveedorId = proveedorRaw ? Number(proveedorRaw) : null;
 
-  if (!categoria || !nombre || body.precio === null || body.precio === undefined || String(body.precio).trim() === '' || !['lista', 'promocion'].includes(String(tipo))
+  if (!categoria || !nombre || body.precio === null || body.precio === undefined || String(body.precio).trim() === ''
     || !['GTQ', 'USD'].includes(String(moneda)) || !Number.isFinite(precio) || precio < 0 || precio > 10_000_000
-    || !validDate(vigenteDesde) || (vigenteHasta && (!validDate(vigenteHasta) || vigenteHasta < vigenteDesde))
     || (proveedorId !== null && (!Number.isSafeInteger(proveedorId) || proveedorId < 1))) {
     return NextResponse.json({ error: 'Revisa los datos del producto, el precio y las fechas de vigencia.' }, { status: 400 });
   }
@@ -67,13 +55,12 @@ export async function POST(request: Request) {
     producto_id: productId,
     proveedor_id: proveedorId,
     documento_id: null,
-    tipo,
+    tipo: 'lista',
     precio,
     moneda,
-    incluye_iva: incluyeIva,
-    vigente_desde: vigenteDesde,
-    vigente_hasta: vigenteHasta,
-    condiciones,
+    incluye_iva: null,
+    vigente_hasta: null,
+    condiciones: null,
     confianza: 1,
     estado: 'por_revisar',
   });

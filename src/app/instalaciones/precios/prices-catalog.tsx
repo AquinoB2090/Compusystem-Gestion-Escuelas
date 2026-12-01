@@ -16,7 +16,6 @@ type Choice = { id: number; nombre: string };
 const currency = (amount: number, code: 'GTQ' | 'USD') => new Intl.NumberFormat('es-GT', { style: 'currency', currency: code }).format(Number(amount));
 const date = (value: string) => new Intl.DateTimeFormat('es-GT', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${value}T12:00:00`));
 const ageInDays = (value: string) => Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(`${value}T12:00:00`).getTime()) / 86400000);
-const todayInGuatemala = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Guatemala' }).format(new Date());
 
 export default function PricesCatalog({ role }: { role: 'admin' | 'ventas' }) {
   const supabase = useMemo(() => createClient(), []);
@@ -106,8 +105,7 @@ export default function PricesCatalog({ role }: { role: 'admin' | 'ventas' }) {
         body: JSON.stringify({
           categoria: form.get('categoria'), marca: form.get('marca'), modelo: form.get('modelo'),
           nombre: form.get('nombre'), descripcion: form.get('descripcion'), proveedor_id: form.get('proveedor_id'),
-          tipo: form.get('tipo'), precio: form.get('precio'), moneda: form.get('moneda'), incluye_iva: form.get('incluye_iva'),
-          vigente_desde: form.get('vigente_desde'), vigente_hasta: form.get('vigente_hasta'), condiciones: form.get('condiciones'),
+          precio: form.get('precio'), moneda: form.get('moneda'),
         }),
       });
     } catch {
@@ -160,10 +158,6 @@ export default function PricesCatalog({ role }: { role: 'admin' | 'ventas' }) {
       <label>Proveedor<select name="proveedor_id" defaultValue=""><option value="">Sin proveedor</option>{providers.map((item) => <option value={item.id} key={item.id}>{item.nombre}</option>)}</select></label>
       <label>Costo unitario<input name="precio" type="number" min="0" max="10000000" step="0.01" required placeholder="0.00" /></label>
       <label>Moneda<select name="moneda" defaultValue="GTQ"><option value="GTQ">GTQ · Quetzales</option><option value="USD">USD · Dólares</option></select></label>
-      <label>Tipo<select name="tipo" defaultValue="lista"><option value="lista">Precio de lista</option><option value="promocion">Promoción</option></select></label>
-      <label>IVA<select name="incluye_iva" defaultValue=""><option value="">No especificado</option><option value="true">Incluye IVA</option><option value="false">No incluye IVA</option></select></label>
-      <label>Vigente desde<input name="vigente_desde" type="date" required defaultValue={todayInGuatemala()} /></label><label>Vigente hasta <span>Opcional</span><input name="vigente_hasta" type="date" /></label>
-      <label className="price-manual-wide">Condiciones <span>Opcional</span><textarea name="condiciones" maxLength={500} rows={2} placeholder="Compra mínima, garantía u otra condición" /></label>
       <div className="price-manual-actions"><button type="button" className="review-secondary" onClick={() => setManualOpen(false)}>Cancelar</button><button className="review-approve" type="submit" disabled={manualBusy}>{manualBusy ? 'Guardando…' : 'Guardar para revisión'}</button></div>
     </form></section>}
     {quoteNotice && <p className="price-draft-notice" role="status">{quoteNotice}</p>}
