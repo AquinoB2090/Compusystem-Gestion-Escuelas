@@ -7,6 +7,7 @@ import './libreria-catalog.css';
 import './libreria-movements.css';
 import './libreria-sales.css';
 import './libreria-discount-config.css';
+import './libreria-images.css';
 
 export const metadata = { title: 'Librería · Compusystem', description: 'Inventario de útiles escolares y control de ventas.' };
 

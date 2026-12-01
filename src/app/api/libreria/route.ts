@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { createStorageAdminClient } from '@/lib/supabase/storageAdmin';
+import { isLibraryImagePair, isLibraryImagePath } from '@/lib/libreriaImages';
 
 async function authorize() {
   const supabase = await createClient();
@@ -119,14 +121,25 @@ export async function POST(request:Request) {
   const unit=cleanText(body.unidad_medida,20)||'unidad';if(!['unidad','paquete','caja','docena'].includes(unit))return NextResponse.json({error:'Selecciona una unidad de medida válida.'},{status:400});
   const stockMinimo=Number(body.stock_minimo??0);if(!Number.isSafeInteger(stockMinimo)||stockMinimo<0)return NextResponse.json({error:'El stock mínimo debe ser un entero igual o mayor a cero.'},{status:400});
   const categoriaId=body.categoria_id?Number(body.categoria_id):null;
-  const values={codigo:cleanText(body.codigo,80)||null,codigo_barras:cleanText(body.codigo_barras,80)||null,nombre,descripcion:cleanText(body.descripcion,1000)||null,categoria_id:categoriaId,marca:cleanText(body.marca,100)||null,unidad_medida:unit,precio_costo:precioCosto,precio_venta:precioVenta,stock_minimo:stockMinimo,imagen_url:cleanText(body.imagen_url,1000)||null,actualizado_en:new Date().toISOString()};
+  const imagePath=cleanText(body.imagen_path,500)||null,thumbnailPath=cleanText(body.imagen_thumb_path,500)||null;
+  if(!isLibraryImagePair(imagePath,thumbnailPath))return NextResponse.json({error:'Las rutas de imagen no son válidas.'},{status:400});
+  const values={codigo:cleanText(body.codigo,80)||null,codigo_barras:cleanText(body.codigo_barras,80)||null,nombre,descripcion:cleanText(body.descripcion,1000)||null,categoria_id:categoriaId,marca:cleanText(body.marca,100)||null,unidad_medida:unit,precio_costo:precioCosto,precio_venta:precioVenta,stock_minimo:stockMinimo,imagen_path:imagePath,imagen_thumb_path:thumbnailPath,actualizado_en:new Date().toISOString()};
   if(body.categoria_id&&!Number.isSafeInteger(values.categoria_id))return NextResponse.json({error:'La categoría seleccionada no es válida.'},{status:400});
   if(categoriaId){const {data:category}=await auth.supabase.from('libreria_categorias').select('id,activo').eq('id',categoriaId).maybeSingle();if(!category?.activo)return NextResponse.json({error:'Selecciona una categoría activa.'},{status:400});}
   const id=Number(body.id);
-  const query=Number.isSafeInteger(id)&&id>0?auth.supabase.from('libreria_articulos').update(values).eq('id',id):auth.supabase.from('libreria_articulos').insert({...values,activo:true,creado_por:auth.user.id});
+  const isUpdate=Number.isSafeInteger(id)&&id>0;
+  const {data:previous}=isUpdate?await auth.supabase.from('libreria_articulos').select('imagen_path,imagen_thumb_path').eq('id',id).maybeSingle():{data:null};
+  const oldPaths=[previous?.imagen_path,previous?.imagen_thumb_path].filter(isLibraryImagePath);
+  const newPaths=[imagePath,thumbnailPath].filter(isLibraryImagePath);
+  const removedPaths=oldPaths.filter(path=>!newPaths.includes(path));
+  let storageAdmin:ReturnType<typeof createStorageAdminClient>|null=null;
+  if(removedPaths.length){try{storageAdmin=createStorageAdminClient();}catch{return NextResponse.json({error:'Falta configurar la clave secreta de Supabase para reemplazar o quitar imágenes.'},{status:503});}}
+  const query=isUpdate?auth.supabase.from('libreria_articulos').update(values).eq('id',id):auth.supabase.from('libreria_articulos').insert({...values,activo:true,creado_por:auth.user.id});
   const {data,error}=await query.select('*,libreria_categorias(id,nombre)').single();
   if(error)return NextResponse.json({error:error.code==='23505'?'El SKU o código de barras ya está registrado.':error.message},{status:400});
-  return NextResponse.json({articulo:data},{status:201});
+  let cleanupWarning:string|undefined;
+  if(storageAdmin&&removedPaths.length){const {error:removeError}=await storageAdmin.storage.from('libreria-articulos').remove(removedPaths);if(removeError)cleanupWarning='El artículo se guardó, pero no se pudo borrar la imagen anterior.';}
+  return NextResponse.json({articulo:data,warning:cleanupWarning},{status:201});
 }
 
 export async function PATCH(request:Request){
