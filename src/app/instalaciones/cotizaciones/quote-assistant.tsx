@@ -15,7 +15,7 @@ type QuoteResult = { message: string; questions: string[]; ready: boolean; items
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Guatemala' }).format(new Date());
 const money = (amount: number, currency: 'GTQ' | 'USD') => new Intl.NumberFormat('es-GT', { style: 'currency', currency }).format(amount);
 
-export default function QuoteAssistant({ salesperson }: { salesperson: string }) {
+export default function QuoteAssistant({ salesperson, role }: { salesperson: string; role: 'admin' | 'ventas' }) {
   const supabase = useMemo(() => createClient(), []);
   const [messages, setMessages] = useState<ChatMessage[]>([{ role: 'assistant', content: 'Cuéntame qué productos necesitas y en qué cantidades. Si faltan detalles para elegirlos del catálogo, te haré preguntas.' }]);
   const [items, setItems] = useState<QuoteItem[]>([]);
@@ -44,6 +44,30 @@ export default function QuoteAssistant({ salesperson }: { salesperson: string })
   useEffect(() => {
     if (draftLoaded) saveQuoteDraft(items);
   }, [items, draftLoaded]);
+
+  useEffect(() => {
+    if (!draftLoaded || role !== 'admin') return;
+    const missing = items.filter((item) => item.purchase_price === undefined && item.producto_id > 0);
+    const productIds = [...new Set(missing.map((item) => item.producto_id))];
+    if (!productIds.length) return;
+    let cancelled = false;
+    void supabase.from('historial_precios').select('producto_id,moneda,costo_compra,vigente_desde')
+      .in('producto_id', productIds).order('vigente_desde', { ascending: false }).then(({ data }) => {
+        if (cancelled || !data?.length) return;
+        const costs = new Map<string, number>();
+        for (const row of data) {
+          if (row.costo_compra === null) continue;
+          const key = `${row.producto_id}|${row.moneda}`;
+          if (!costs.has(key)) costs.set(key, Number(row.costo_compra));
+        }
+        if (!costs.size) return;
+        setItems((current) => current.map((item) => {
+          const cost = costs.get(`${item.producto_id}|${item.moneda}`);
+          return item.purchase_price === undefined && cost !== undefined ? { ...item, purchase_price: cost } : item;
+        }));
+      });
+    return () => { cancelled = true; };
+  }, [draftLoaded, items, role, supabase]);
 
   const groups = [...new Set(items.map((item) => item.option_group || 'Cotización'))].map((label) => ({
     label,
