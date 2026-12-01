@@ -1,9 +1,10 @@
-export type ModuleKey = 'escuela' | 'instalaciones' | 'taller' | 'control';
+export type ModuleKey = 'escuela' | 'instalaciones' | 'taller' | 'libreria' | 'control';
 
 const MODULES: Record<ModuleKey, { label: string; href: string; icon: string }> = {
   escuela: { label: 'Escuela', href: '/', icon: '▦' },
   instalaciones: { label: 'Instalaciones', href: '/instalaciones', icon: '◈' },
   taller: { label: 'Taller', href: '/taller', icon: '⚒' },
+  libreria: { label: 'Librería', href: '/libreria', icon: '▤' },
   control: { label: 'Control', href: '/control', icon: '◉' },
 };
 
