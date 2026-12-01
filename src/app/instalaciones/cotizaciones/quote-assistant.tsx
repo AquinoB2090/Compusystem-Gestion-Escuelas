@@ -3,17 +3,19 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AlignmentType, BorderStyle, Document, Packer, Paragraph, ShadingType, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
 import { FunctionsHttpError } from '@supabase/supabase-js';
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import { createClient } from '@/lib/supabase/client';
 import { clearQuoteDraft, mergeQuoteItem, readQuoteDraft, saveQuoteDraft, subscribeQuoteDraft, type QuoteItem } from '@/lib/quoteDraft';
 
 type ChatMessage = { role: 'user' | 'assistant'; content: string };
-type QuoteSuggestion = { precio_id: number; producto_id: number; categoria: string; descripcion: string; proveedor: string | null; precio: number; moneda: 'GTQ' | 'USD'; condiciones: string | null };
+type QuoteSuggestion = { precio_id: number; producto_id: number; categoria: string; descripcion: string; proveedor: string | null; precio: number; costo_compra?: number | null; moneda: 'GTQ' | 'USD'; condiciones: string | null };
 type QuoteResult = { message: string; questions: string[]; ready: boolean; items: QuoteItem[]; suggestions: QuoteSuggestion[] };
 
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Guatemala' }).format(new Date());
 const money = (amount: number, currency: 'GTQ' | 'USD') => new Intl.NumberFormat('es-GT', { style: 'currency', currency }).format(amount);
 
-export default function QuoteAssistant({ salesperson }: { salesperson: string }) {
+export default function QuoteAssistant({ salesperson, role }: { salesperson: string; role: 'admin' | 'ventas' }) {
   const supabase = useMemo(() => createClient(), []);
   const [messages, setMessages] = useState<ChatMessage[]>([{ role: 'assistant', content: 'Cuéntame qué productos necesitas y en qué cantidades. Si faltan detalles para elegirlos del catálogo, te haré preguntas.' }]);
   const [items, setItems] = useState<QuoteItem[]>([]);
@@ -24,6 +26,7 @@ export default function QuoteAssistant({ salesperson }: { salesperson: string })
   const [ready, setReady] = useState(false);
   const [customer, setCustomer] = useState('');
   const [nit, setNit] = useState('');
+  const [margins, setMargins] = useState<Record<string, string>>({});
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -42,12 +45,40 @@ export default function QuoteAssistant({ salesperson }: { salesperson: string })
     if (draftLoaded) saveQuoteDraft(items);
   }, [items, draftLoaded]);
 
+  useEffect(() => {
+    if (!draftLoaded || role !== 'admin') return;
+    const missing = items.filter((item) => item.purchase_price === undefined && item.producto_id > 0);
+    const productIds = [...new Set(missing.map((item) => item.producto_id))];
+    if (!productIds.length) return;
+    let cancelled = false;
+    void supabase.from('historial_precios').select('producto_id,moneda,costo_compra,vigente_desde')
+      .in('producto_id', productIds).order('vigente_desde', { ascending: false }).then(({ data }) => {
+        if (cancelled || !data?.length) return;
+        const costs = new Map<string, number>();
+        for (const row of data) {
+          if (row.costo_compra === null) continue;
+          const key = `${row.producto_id}|${row.moneda}`;
+          if (!costs.has(key)) costs.set(key, Number(row.costo_compra));
+        }
+        if (!costs.size) return;
+        setItems((current) => current.map((item) => {
+          const cost = costs.get(`${item.producto_id}|${item.moneda}`);
+          return item.purchase_price === undefined && cost !== undefined ? { ...item, purchase_price: cost } : item;
+        }));
+      });
+    return () => { cancelled = true; };
+  }, [draftLoaded, items, role, supabase]);
+
   const groups = [...new Set(items.map((item) => item.option_group || 'Cotización'))].map((label) => ({
     label,
     items: items.filter((item) => (item.option_group || 'Cotización') === label),
   }));
   const hasAlternatives = groups.length > 1 && groups.some((group) => group.label !== 'Cotización');
-  const totalFor = (groupItems: QuoteItem[]) => groupItems.reduce((sum, item) => sum + item.quantity * item.unit_price, 0);
+  const marginKey = (item: QuoteItem) => `${item.precio_id}|${item.option_group ?? ''}`;
+  const marginFor = (item: QuoteItem) => Math.min(9999, Math.max(0, Number(margins[marginKey(item)] ?? 0) || 0));
+  const priceWithMargin = (item: QuoteItem) => Math.round(item.unit_price * (1 + marginFor(item) / 100) * 100) / 100;
+  const totalFor = (groupItems: QuoteItem[]) => groupItems.reduce((sum, item) => sum + item.quantity * priceWithMargin(item), 0);
+  const changeMargin = (item: QuoteItem, value: string) => setMargins((current) => ({ ...current, [marginKey(item)]: value }));
   const hasMixedCurrency = (list: QuoteItem[]) => [...new Set(list.map((item) => item.moneda))].length > 1;
 
   async function sendMessage(event: FormEvent) {
@@ -101,6 +132,7 @@ export default function QuoteAssistant({ salesperson }: { salesperson: string })
       proveedor: product.proveedor,
       quantity: 1,
       unit_price: Number(product.precio),
+      purchase_price: product.costo_compra == null ? null : Number(product.costo_compra),
       moneda: product.moneda,
       condiciones: product.condiciones,
       option_group: null,
@@ -145,7 +177,7 @@ export default function QuoteAssistant({ salesperson }: { salesperson: string })
           cell('Descripción', { bold: true, fill: 'EEF1F8' }), cell('Cantidad', { bold: true, align: AlignmentType.CENTER, fill: 'EEF1F8' }), cell('Precio unitario', { bold: true, align: AlignmentType.RIGHT, fill: 'EEF1F8' }), cell('Total', { bold: true, align: AlignmentType.RIGHT, fill: 'EEF1F8' }),
         ] });
         const dataRows = groupItems.map((item) => new TableRow({ children: [
-          cell(item.descripcion), cell(String(item.quantity), { align: AlignmentType.CENTER }), cell(money(item.unit_price, item.moneda), { align: AlignmentType.RIGHT }), cell(money(item.quantity * item.unit_price, item.moneda), { align: AlignmentType.RIGHT }),
+          cell(item.descripcion), cell(String(item.quantity), { align: AlignmentType.CENTER }), cell(money(priceWithMargin(item), item.moneda), { align: AlignmentType.RIGHT }), cell(money(item.quantity * priceWithMargin(item), item.moneda), { align: AlignmentType.RIGHT }),
         ] }));
         return new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, columnWidths: [4800, 1000, 2200, 2080], rows: [headerRow, ...dataRows] });
       };
@@ -188,6 +220,46 @@ export default function QuoteAssistant({ salesperson }: { salesperson: string })
     } finally { setExporting(false); }
   }
 
+  function downloadPdf() {
+    if (!items.length) return;
+    if (hasMixedCurrency(items)) { setError('Una misma cotización no puede mezclar GTQ y USD.'); return; }
+    try {
+      const quoteNumber = `COT-${quoteDate.replaceAll('-', '')}-${new Date().toLocaleTimeString('en-GB', { timeZone: 'America/Guatemala', hour12: false }).replaceAll(':', '')}`;
+      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
+      pdf.setTextColor(82, 97, 199); pdf.setFont('helvetica', 'bold'); pdf.setFontSize(15); pdf.text('COMPUSYSTEM', 196, 18, { align: 'right' });
+      pdf.setTextColor(32, 39, 71); pdf.setFontSize(19); pdf.text('COTIZACIÓN', 196, 28, { align: 'right' });
+      pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9); pdf.setTextColor(104, 113, 138); pdf.text(`${quoteNumber} · ${quoteDate}`, 196, 35, { align: 'right' });
+      pdf.setTextColor(32, 39, 71); pdf.text(`Cliente: ${customer || '____________________________'}`, 14, 48);
+      if (nit.trim()) pdf.text(`NIT: ${nit.trim()}`, 14, 55);
+      pdf.text(`Asesor: ${salesperson || '____________________________'}`, 14, nit.trim() ? 62 : 55);
+      let y = nit.trim() ? 70 : 63;
+      for (const group of groups) {
+        if (hasAlternatives) { pdf.setFont('helvetica', 'bold'); pdf.setFontSize(11); pdf.text(group.label, 14, y); y += 4; }
+        autoTable(pdf, {
+          startY: y,
+          head: [['Descripción', 'Cantidad', 'Precio unitario', 'Total']],
+          body: group.items.map((item) => [item.descripcion, String(item.quantity), money(priceWithMargin(item), item.moneda), money(item.quantity * priceWithMargin(item), item.moneda)]),
+          theme: 'grid',
+          headStyles: { fillColor: [238, 241, 248], textColor: [32, 39, 71] },
+          styles: { font: 'helvetica', fontSize: 9, cellPadding: 2.5 },
+          columnStyles: { 0: { cellWidth: 88 }, 1: { halign: 'center', cellWidth: 20 }, 2: { halign: 'right', cellWidth: 38 }, 3: { halign: 'right', cellWidth: 38 } },
+          margin: { left: 14, right: 14 },
+        });
+        y = (pdf as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y;
+        y += 8;
+        if (y > 255) { pdf.addPage(); y = 20; }
+        pdf.setFont('helvetica', 'bold'); pdf.setFontSize(10); pdf.setTextColor(32, 39, 71);
+        pdf.text(`${hasAlternatives ? `Total ${group.label}` : 'Total'}: ${money(totalFor(group.items), group.items[0].moneda)}`, 196, y, { align: 'right' });
+        y += 11;
+      }
+      pdf.setFont('helvetica', 'italic'); pdf.setFontSize(8); pdf.setTextColor(123, 132, 154); pdf.text('Documento borrador sujeto a revisión.', 14, Math.min(y, 270));
+      pdf.save(`${quoteNumber}.pdf`);
+      setError(''); setNotice('Cotización descargada en PDF.');
+    } catch {
+      setError('No se pudo crear el archivo PDF. Inténtalo de nuevo.');
+    }
+  }
+
   return <div className="installation-page">
     <div className="installation-page-heading"><div><span className="installation-eyebrow">ASISTENTE DE VENTAS</span><h1>Cotizaciones</h1><p>Arma tu borrador desde el catálogo de Precios o con el asistente, con precios de venta vigentes.</p></div></div>
     <div className="quote-workspace">
@@ -209,7 +281,7 @@ export default function QuoteAssistant({ salesperson }: { salesperson: string })
         {!items.length ? <div className="quote-empty"><span>＋</span><b>Aún no hay productos</b><small>Agrega productos desde Precios o describe lo que necesitas en el chat.</small><a className="installation-primary-link" href="/instalaciones/precios">Ir a Precios <span>→</span></a></div> : <div className="quote-items-list">
           {groups.map((group) => <section className="quote-option-group" key={group.label}>
             {hasAlternatives && <h3 className="quote-option-heading">{group.label}</h3>}
-            {group.items.map((item) => <article className="quote-item-row" key={`${item.precio_id}-${group.label}`}><div className="quote-item-name"><b>{item.descripcion}</b><small>{item.categoria}{item.proveedor ? ` · ${item.proveedor}` : ''}</small>{item.condiciones && <small>{item.condiciones}</small>}</div><label className="quote-quantity">Cant.<input type="number" min={1} max={10000} step={1} value={item.quantity} onChange={(event) => changeQuantity(item.precio_id, item.option_group, event.target.value)} /></label><div className="quote-item-price"><small>{money(item.unit_price, item.moneda)} c/u</small><b>{money(item.quantity * item.unit_price, item.moneda)}</b></div></article>)}
+            {group.items.map((item) => <article className="quote-item-row" key={`${item.precio_id}-${group.label}`}><div className="quote-item-name"><b>{item.descripcion}</b><small>{item.categoria}{item.proveedor ? ` · ${item.proveedor}` : ''}</small>{item.condiciones && <small>{item.condiciones}</small>}<label className="quote-item-margin">Margen de venta (%)<input type="number" min={0} max={9999} step="0.01" value={margins[marginKey(item)] ?? '0'} onChange={(event) => changeMargin(item, event.target.value)} /></label></div><label className="quote-quantity">Cant.<input type="number" min={1} max={10000} step={1} value={item.quantity} onChange={(event) => changeQuantity(item.precio_id, item.option_group, event.target.value)} /></label><div className="quote-item-price"><small>{item.purchase_price !== null && item.purchase_price !== undefined ? `${money(item.purchase_price, item.moneda)} c/u` : 'Costo no disponible'}</small><b>{money(item.quantity * priceWithMargin(item), item.moneda)}</b></div></article>)}
             <div className="quote-option-total"><span>{hasAlternatives ? `Total ${group.label}` : 'Total'}</span><b>{money(totalFor(group.items), group.items[0].moneda)}</b></div>
           </section>)}
           <small className="quote-no-tax">No se agrega IVA.</small>
@@ -221,7 +293,7 @@ export default function QuoteAssistant({ salesperson }: { salesperson: string })
             return <article className="quote-product-card" key={product.precio_id}><span>{product.categoria}</span><b>{product.descripcion}</b>{product.proveedor && <small>{product.proveedor}</small>}{product.condiciones && <small>{product.condiciones}</small>}<div><strong>{money(product.precio, product.moneda)}</strong><button type="button" onClick={() => addSuggestedProduct(product)} disabled={alreadyAdded}>{alreadyAdded ? 'Agregado' : 'Agregar'}</button></div></article>;
           })}</div>}
         </section>
-        <button className="quote-download-button" type="button" onClick={downloadWord} disabled={!items.length || exporting}>{exporting ? 'Creando Word…' : hasAlternatives ? 'Descargar opciones en Word' : 'Descargar cotización Word'}</button>
+        <div className="quote-download-actions"><button className="quote-download-button" type="button" onClick={downloadWord} disabled={!items.length || exporting}>{exporting ? 'Creando Word…' : hasAlternatives ? 'Descargar opciones en Word' : 'Descargar cotización Word'}</button><button className="quote-download-button quote-download-pdf" type="button" onClick={downloadPdf} disabled={!items.length}>{hasAlternatives ? 'Descargar opciones PDF' : 'Descargar cotización PDF'}</button></div>
       </section>
     </div>
   </div>;

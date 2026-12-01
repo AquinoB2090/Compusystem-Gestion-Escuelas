@@ -78,6 +78,7 @@ export default function PricesCatalog({ role }: { role: 'admin' | 'ventas' }) {
       proveedor: row.proveedor,
       quantity: 1,
       unit_price: Number(row.precio),
+      purchase_price: row.costo_compra === null ? null : Number(row.costo_compra),
       moneda: row.moneda,
       condiciones: row.condiciones,
       option_group: null,

@@ -23,6 +23,7 @@ type CatalogRow = {
   especificaciones: Record<string, unknown> | null;
   proveedor: string | null;
   precio: number | null;
+  costo_compra?: number | null;
   moneda: 'GTQ' | 'USD';
   condiciones: string | null;
   precio_configurado: boolean;
@@ -187,7 +188,7 @@ Deno.serve(async (request: Request) => {
   }).filter((entry: any) => Number.isSafeInteger(entry.precio_id) && Number.isSafeInteger(entry.quantity) && entry.quantity > 0);
 
   const { data: catalogData, error: catalogError } = await session.from('panel_precios')
-    .select('precio_id,producto_id,categoria,marca,modelo,nombre,especificaciones,proveedor,precio,moneda,condiciones,precio_configurado')
+    .select('precio_id,producto_id,categoria,marca,modelo,nombre,especificaciones,proveedor,precio,costo_compra,moneda,condiciones,precio_configurado')
     .eq('precio_configurado', true)
     .order('nombre').order('precio').limit(MAX_CATALOG);
   if (catalogError) return json({ error: 'No se pudo consultar el catálogo de precios de venta.' }, 500);
@@ -214,7 +215,7 @@ Deno.serve(async (request: Request) => {
       previous.quantity += quantity;
       previous.line_total = Math.round(previous.quantity * previous.unit_price * 100) / 100;
     }
-    else items.push({ precio_id: Number(row.precio_id), producto_id: Number(row.producto_id), categoria: row.categoria, descripcion: description, proveedor: row.proveedor, quantity, unit_price: unitPrice, moneda: row.moneda, line_total: Math.round(quantity * unitPrice * 100) / 100, condiciones: row.condiciones, option_group: optionGroup });
+    else items.push({ precio_id: Number(row.precio_id), producto_id: Number(row.producto_id), categoria: row.categoria, descripcion: description, proveedor: row.proveedor, quantity, unit_price: unitPrice, purchase_price: row.costo_compra == null ? null : Number(row.costo_compra), moneda: row.moneda, line_total: Math.round(quantity * unitPrice * 100) / 100, condiciones: row.condiciones, option_group: optionGroup });
   }
   if (items.some((item) => item.quantity > 10000)) return json({ error: 'La cantidad total de un producto excede el límite.' }, 422);
   const latestUserText = [...messages].reverse().find((message) => message.role === 'user')?.parts[0]?.text || '';
@@ -234,7 +235,7 @@ Deno.serve(async (request: Request) => {
   }).slice(0, 12).map((row) => ({
     precio_id: Number(row.precio_id), producto_id: Number(row.producto_id), categoria: row.categoria,
     descripcion: [row.marca, row.modelo, row.nombre].filter((value, index, values) => value && values.indexOf(value) === index).join(' · '),
-    proveedor: row.proveedor, precio: Number(row.precio), moneda: row.moneda, condiciones: row.condiciones,
+    proveedor: row.proveedor, precio: Number(row.precio), costo_compra: row.costo_compra == null ? null : Number(row.costo_compra), moneda: row.moneda, condiciones: row.condiciones,
   }));
   const groupNames = [...new Set(items.map((item) => item.option_group || 'Cotización'))];
   const options = groupNames.map((label) => {
