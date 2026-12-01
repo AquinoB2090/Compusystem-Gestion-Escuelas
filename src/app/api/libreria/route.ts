@@ -20,6 +20,13 @@ const validDate=(value:string|null)=>{if(!value)return true;if(!/^\d{4}-\d{2}-\d
 export async function GET(request:Request) {
   const auth=await authorize();if('error' in auth)return auth.error;
   const params=new URL(request.url).searchParams;
+  if(params.get('vista')==='reportes'){
+    const from=params.get('desde'),to=params.get('hasta'),group=params.get('agrupacion')||'day';
+    if(!validDate(from)||!validDate(to)||!from||!to||from>to)return NextResponse.json({error:'Selecciona un rango de fechas válido.'},{status:400});
+    if(!['day','week','month'].includes(group))return NextResponse.json({error:'Selecciona una agrupación válida.'},{status:400});
+    const {data,error}=await auth.supabase.rpc('libreria_reportes',{p_desde:from,p_hasta:to,p_agrupacion:group});
+    if(error)return NextResponse.json({error:error.message},{status:400});return NextResponse.json({reporte:data,desde:from,hasta:to,agrupacion:group});
+  }
   if(params.get('vista')==='ventas'){
     const page=parsePage(params.get('page'),1),pageSize=parsePage(params.get('pageSize'),25,100);
     let salesQuery=auth.supabase.from('libreria_ventas').select('*,libreria_venta_detalles(*)',{count:'exact'}).order('creado_en',{ascending:false}).range((page-1)*pageSize,page*pageSize-1);
