@@ -2,12 +2,13 @@
 
 import { createContext, useContext, useState, type ReactNode } from 'react';
 
-export type LibraryView = 'dashboard' | 'articulos' | 'ventas' | 'movimientos' | 'reportes';
+export type LibraryView = 'dashboard' | 'articulos' | 'pendientes' | 'ventas' | 'movimientos' | 'reportes';
 
 const LibraryNavigationContext = createContext<{ view: LibraryView; setView: (view: LibraryView) => void } | null>(null);
 const entries: Array<{ view: LibraryView; label: string; icon: string }> = [
   { view: 'dashboard', label: 'Dashboard', icon: '⌂' },
   { view: 'articulos', label: 'Artículos', icon: '▤' },
+  { view: 'pendientes', label: 'Facturas pendientes', icon: 'PDF' },
   { view: 'ventas', label: 'Ventas', icon: 'Ｑ' },
   { view: 'movimientos', label: 'Movimientos de stock', icon: '↕' },
   { view: 'reportes', label: 'Reportes', icon: '▥' },
