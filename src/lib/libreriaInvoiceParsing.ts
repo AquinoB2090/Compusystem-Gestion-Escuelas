@@ -91,18 +91,24 @@ function isBarcodeToken(value:string){
   return digits.length>=8&&digits.length<=14&&(clean===digits||digits.length>=10);
 }
 
-function rowAnchor(line:string):RowAnchor|null{
+function isStrongCodeToken(value:string){
+  const clean=value.replace(/[.,;:)]+$/,'');
+  if(!clean||isPriceToken(clean))return false;
+  return /^[A-Za-z]\d{4,6}$/.test(clean)||/^[A-Za-z]{2}\d{4,5}$/.test(clean)||/^[A-Za-z]{1,4}[-_.\/]\d{3,8}$/.test(clean);
+}
+
+function rowAnchor(line:string,broad:boolean):RowAnchor|null{
   const tokens=tokensOf(line);
   if(!tokens.length)return null;
   let index=0;
   while(index<tokens.length-1&&/^\d{1,3}[.)-]?$/.test(tokens[index].value)){
     const next=tokens[index+1].value;
-    if(isBarcodeToken(next)||isCodeToken(next))index++;
+    if(isBarcodeToken(next)||(broad?isCodeToken(next):isStrongCodeToken(next)))index++;
     else break;
   }
   const candidate=tokens[index].value.replace(/[.,;:)]+$/,'');
   if(isBarcodeToken(candidate))return{kind:'barcode',token:candidate};
-  if(isCodeToken(candidate))return{kind:'code',token:candidate};
+  if((broad?isCodeToken(candidate):isStrongCodeToken(candidate)))return{kind:'code',token:candidate};
   return null;
 }
 
@@ -215,13 +221,12 @@ function fallbackParse(lines:string[]):ParsedInvoiceLine[]{
   return blocks.map(parseBlock).filter((item):item is ParsedInvoiceLine=>item!==null);
 }
 
-export function parseLibraryInvoiceItems(text:string):ParsedInvoiceLine[]{
-  const lines=text.replace(/\r\n?/g,'\n').replace(/\u00a0/g,' ').split('\n').map(line=>line.replace(/\s+/g,' ').trim()).filter(Boolean);
+function groupBlocks(lines:string[],broad:boolean):string[][]{
   const blocks:string[][]=[];
   let current:string[]|null=null;
 
   for(const line of lines){
-    const anchor=rowAnchor(line);
+    const anchor=rowAnchor(line,broad);
     if(isNoiseLine(line)&&!anchor){
       if(current){blocks.push(current);current=null;}
       continue;
@@ -237,18 +242,37 @@ export function parseLibraryInvoiceItems(text:string):ParsedInvoiceLine[]{
     }
   }
   if(current)blocks.push(current);
+  return blocks;
+}
 
+function itemsFromBlocks(blocks:string[][]):ParsedInvoiceLine[]{
   const items:ParsedInvoiceLine[]=[];
   const seen=new Set<string>();
-  const add=(item:ParsedInvoiceLine|null)=>{
-    if(!item)return;
+  for(const block of blocks){
+    const item=parseBlock(block);
+    if(!item)continue;
     const key=item.codigo_barras||item.codigo||item.nombre.toLowerCase();
-    if(seen.has(key))return;
+    if(seen.has(key))continue;
     seen.add(key);
     items.push(item);
-  };
+  }
+  return items.slice(0,MAX_ITEMS);
+}
 
-  for(const block of blocks)add(parseBlock(block));
-  if(!items.length)for(const item of fallbackParse(lines))add(item);
+export function parseLibraryInvoiceItems(text:string):ParsedInvoiceLine[]{
+  const lines=text.replace(/\r\n?/g,'\n').replace(/\u00a0/g,' ').split('\n').map(line=>line.replace(/\s+/g,' ').trim()).filter(Boolean);
+  const strict=itemsFromBlocks(groupBlocks(lines,false));
+  const broad=itemsFromBlocks(groupBlocks(lines,true));
+  const coded=(items:ParsedInvoiceLine[])=>items.filter(item=>item.codigo).length;
+  if(strict.length&&coded(strict)>=coded(broad))return strict;
+  if(broad.length)return broad;
+  const items:ParsedInvoiceLine[]=[];
+  const seen=new Set<string>();
+  for(const item of fallbackParse(lines)){
+    const key=item.codigo_barras||item.codigo||item.nombre.toLowerCase();
+    if(seen.has(key))continue;
+    seen.add(key);
+    items.push(item);
+  }
   return items.slice(0,MAX_ITEMS);
 }
