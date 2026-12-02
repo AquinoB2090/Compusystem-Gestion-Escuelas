@@ -11,5 +11,9 @@ const publicSupabaseEnv: Record<string, string> = {};
 if (supabaseUrl) publicSupabaseEnv.NEXT_PUBLIC_SUPABASE_URL = supabaseUrl;
 if (supabasePublishableKey) publicSupabaseEnv.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = supabasePublishableKey;
 
-const nextConfig: NextConfig = { env: publicSupabaseEnv };
+const nextConfig: NextConfig = {
+  env: publicSupabaseEnv,
+  // pdf-parse loads pdfjs-dist at runtime; bundling it breaks under Next.js.
+  serverExternalPackages: ['pdf-parse', 'pdfjs-dist'],
+};
 export default nextConfig;

@@ -24,7 +24,7 @@ export async function GET(){
   catch{return NextResponse.json({facturas:(data||[]).map(invoice=>({...invoice,source_url:null}))});}
 }
 
-export async function POST(request:Request){
+async function processInvoice(request:Request){
   const auth=await authorize();if('error' in auth)return auth.error;
   const body=await request.json().catch(()=>null) as Record<string,unknown>|null;
   const path=text(body?.storage_path,200),name=text(body?.nombre_archivo,180)||'factura.pdf';
@@ -54,6 +54,15 @@ export async function POST(request:Request){
   const {data,error}=await auth.supabase.from('libreria_facturas_pendientes').insert({nombre_archivo:name,storage_path:path,texto_extraido:extracted,articulos:items,creado_por:auth.user.id}).select('id,nombre_archivo,texto_extraido,articulos,estado,creado_en').single();
   if(error){await storage.storage.from(BUCKET).remove([path]);return NextResponse.json({error:error.message},{status:500});}
   return NextResponse.json({factura:data,articulos_detectados:items.length},{status:201});
+}
+
+export async function POST(request:Request){
+  try{return await processInvoice(request);}
+  catch(error){
+    console.error('Error inesperado al procesar la factura',error);
+    const detail=error instanceof Error?error.message:'Error inesperado del servidor.';
+    return NextResponse.json({error:`No se pudo procesar la factura: ${detail}`},{status:500});
+  }
 }
 
 export async function PATCH(request:Request){
