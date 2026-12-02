@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isLibraryImagePair, isLibraryImagePath } from '../src/lib/libreriaImages';
+import { matchInvoiceImages } from '../src/lib/libreriaInvoiceImages';
 import { parseLibraryInvoiceItems } from '../src/lib/libreriaInvoiceParsing';
 import { calculateLibrarySaleTotals } from '../src/lib/libreriaSales';
 
@@ -136,4 +137,22 @@ test('mantiene compatibilidad con renglones de una sola línea y dos decimales',
   assert.equal(items[0].nombre, 'Cuaderno espiral');
   assert.equal(items[0].stock_actual, 4);
   assert.equal(items[0].precio_costo, 12.5);
+});
+
+test('descarta banners y asocia una foto por producto cuando la cantidad coincide', () => {
+  const banner = { width: 1000, height: 294 };
+  const photos = Array.from({ length: 4 }, () => ({ width: 400, height: 399 }));
+  const matched = matchInvoiceImages([banner, ...photos], 4);
+  assert.deepEqual(matched, photos);
+});
+
+test('conserva fotos repetidas para productos que comparten la misma imagen', () => {
+  const reused = { width: 400, height: 399 };
+  const matched = matchInvoiceImages([reused, reused, reused], 3);
+  assert.deepEqual(matched, [reused, reused, reused]);
+});
+
+test('no asocia imágenes si la cantidad no coincide con los productos', () => {
+  assert.equal(matchInvoiceImages([{ width: 400, height: 399 }], 2), null);
+  assert.equal(matchInvoiceImages([], 2), null);
 });
