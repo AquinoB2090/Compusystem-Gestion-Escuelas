@@ -59,5 +59,17 @@
 .library-pending-footer .workshop-secondary{font-size:10px}
 .library-invoice-text summary{cursor:pointer;color:var(--install-accent-deep);font-size:10px;font-weight:700}
 .library-invoice-text pre{max-height:280px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:12px;border:1px solid var(--install-line);border-radius:8px;background:var(--install-bg);color:var(--install-muted);font-size:9px;line-height:1.6}
+.library-presentations{display:grid;gap:10px;margin-top:14px;padding:14px;border:1px solid var(--install-line);border-radius:10px;background:var(--install-bg)}
+.library-presentations h3{margin:0;color:var(--install-ink);font-size:13px}
+.library-presentations>p{margin:0;color:var(--install-muted);font-size:10px}
+.library-presentations>div:first-of-type{display:grid;gap:6px}
+.library-presentations>div:first-of-type article{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--install-line);border-radius:8px;background:var(--install-surface);font-size:10px}
+.library-presentations>div:first-of-type article b{color:var(--install-ink)}
+.library-presentations>div:first-of-type article span,.library-presentations>div:first-of-type article small{color:var(--install-muted)}
+.library-presentations>div:first-of-type article button{margin-left:auto}
+.library-presentations>.workshop-fields{margin:0}
+.library-presentations>.workshop-secondary{justify-self:start}
+.library-presentations .library-price-warning{margin:0}
+.library-stock small{display:block}
 @media(max-width:900px){.library-pending-fields{grid-template-columns:repeat(3,minmax(0,1fr))}.library-pending-name{grid-column:span 2}}
 @media(max-width:700px){.library-invoice-upload{grid-template-columns:1fr}.library-invoice-upload .installation-primary-link{width:100%;justify-content:center}.library-invoice-upload small{grid-column:auto}.library-pending-head{flex-direction:column}.library-pending-actions{width:100%;flex-direction:column;align-items:stretch}.library-pending-actions>*{width:100%;justify-content:center}.library-pending-item-head{align-items:flex-start;flex-direction:column}.library-pending-item-actions{width:100%}.library-pending-item-actions button{flex:1}.library-pending-fields{grid-template-columns:1fr}.library-pending-name{grid-column:auto}.library-pending-footer .workshop-secondary{width:100%}}
