@@ -46,12 +46,10 @@ export default function PendingInvoicesSection({onDone}:{onDone:()=>void}){
             <div className="library-pending-image-preview">
               {item.imagen_path
                 ? <img src={imageUrl(item.imagen_thumb_path||item.imagen_path)||''} alt={`Miniatura de ${item.nombre||'producto'}`} loading="lazy"/>
-                : <span>Sin imagen</span>}
-              <span className="library-pending-image-control">
-                <input type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" disabled={imageBusy===`${invoice.id}-${index}`} onChange={event=>{const image=event.currentTarget.files?.[0];event.currentTarget.value='';void uploadImage(invoice.id,index,image);}}/>
-                {item.imagen_path&&<small>{imageBusy===`${invoice.id}-${index}`?'Actualizando imagen…':'Imagen lista'}</small>}
-              </span>
+                : <span className="library-pending-image-empty">Sin imagen</span>}
+              <small>{item.imagen_path?(imageBusy===`${invoice.id}-${index}`?'Actualizando imagen…':'Imagen lista'):'Sube una foto para este producto.'}</small>
             </div>
+            <input type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" disabled={imageBusy===`${invoice.id}-${index}`} onChange={event=>{const image=event.currentTarget.files?.[0];event.currentTarget.value='';void uploadImage(invoice.id,index,image);}}/>
           </label>
         </div>
       </div>)}</div>
