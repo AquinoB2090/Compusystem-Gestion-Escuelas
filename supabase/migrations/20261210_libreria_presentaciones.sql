@@ -8,6 +8,9 @@ alter table public.libreria_articulos alter column unidad_base set default 'unid
 alter table public.libreria_articulos alter column unidad_base set not null;
 alter table public.libreria_articulos drop constraint if exists libreria_articulos_unidad_medida_check;
 alter table public.libreria_articulos drop column if exists unidad_medida;
+-- PostgreSQL prevents changing a column type while an UPDATE OF trigger
+-- depends on it. Recreate the existing price audit trigger after the cast.
+drop trigger if exists libreria_articulo_auditar_precio on public.libreria_articulos;
 alter table public.libreria_articulos alter column precio_costo type numeric(12,4);
 
 create table if not exists public.libreria_presentaciones (
@@ -89,6 +92,7 @@ alter table public.libreria_venta_detalles alter column precio_costo type numeri
 update public.libreria_venta_detalles set presentacion_nombre=coalesce(presentacion_nombre,'Unidad'),cantidad_base=coalesce(cantidad_base,cantidad) where presentacion_nombre is null or cantidad_base is null;
 alter table public.libreria_venta_detalles alter column presentacion_nombre set not null;
 alter table public.libreria_venta_detalles alter column cantidad_base set not null;
+create trigger libreria_articulo_auditar_precio after update of precio_costo,precio_venta on public.libreria_articulos for each row execute function public.libreria_auditar_cambio_precio();
 update public.libreria_venta_detalles d set presentacion_id=p.id,presentacion_nombre=p.nombre,factor=1,cantidad_base=d.cantidad
 from public.libreria_presentaciones p where p.articulo_id=d.articulo_id and p.es_base=true and d.presentacion_id is null;
 update public.libreria_movimientos_stock m set presentacion_id=p.id,cantidad_presentacion=case when m.tipo='ajuste' then m.cantidad else abs(m.cantidad) end
