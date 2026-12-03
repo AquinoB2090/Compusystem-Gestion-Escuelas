@@ -15,6 +15,7 @@
     "usuarios:normalizar": "node --env-file=.env.local scripts/normalizar-usuarios.mjs"
   },
   "dependencies": {
+    "@napi-rs/canvas": "^0.1.80",
     "@supabase/server": "^1.9.2",
     "@supabase/ssr": "^0.6.1",
     "@supabase/supabase-js": "2.118.0",

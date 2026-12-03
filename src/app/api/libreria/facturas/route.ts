@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { PDFParse } from 'pdf-parse';
+import { DOMMatrix, ImageData, Path2D } from '@napi-rs/canvas';
 import { createClient } from '@/lib/supabase/server';
 import { createStorageAdminClient } from '@/lib/supabase/storageAdmin';
 import { isLibraryImagePair } from '@/lib/libreriaImages';
@@ -60,6 +60,9 @@ async function processInvoice(request:Request){
   const imageBytes=Buffer.from(bytes);
   let extracted='';
   try{
+    const globals=globalThis as unknown as Record<string,unknown>;
+    globals.DOMMatrix??=DOMMatrix;globals.ImageData??=ImageData;globals.Path2D??=Path2D;
+    const {PDFParse}=await import('pdf-parse');
     const parser=new PDFParse({data:bytes});
     try{const parsed=await parser.getText();extracted=parsed.text.slice(0,500000);}
     finally{try{await parser.destroy();}catch{}}
