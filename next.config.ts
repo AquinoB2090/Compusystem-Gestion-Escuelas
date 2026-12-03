@@ -13,7 +13,7 @@ if (supabasePublishableKey) publicSupabaseEnv.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_K
 
 const nextConfig: NextConfig = {
   env: publicSupabaseEnv,
-  // pdf-parse loads pdfjs-dist at runtime; bundling it breaks under Next.js.
-  serverExternalPackages: ['pdf-parse', 'pdfjs-dist'],
+  // These packages need Node runtime loading; bundling breaks the native canvas binary.
+  serverExternalPackages: ['@napi-rs/canvas', 'pdf-parse', 'pdfjs-dist'],
 };
 export default nextConfig;
