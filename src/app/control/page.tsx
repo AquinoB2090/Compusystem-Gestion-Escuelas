@@ -63,7 +63,7 @@ export default async function ControlPage() {
   const pendingClientDebt = [...clientDebtById.values()].reduce((total, balance) => total + Math.max(0, balance), 0);
 
   return <div className="control-app">
-    <ModuleNavbar active="control" available={['escuela', 'instalaciones', 'taller', 'control']} />
+    <ModuleNavbar active="control" available={['escuela', 'instalaciones', 'taller', 'libreria', 'control']} />
     <main className="control-main">
       <header className="control-heading">
         <div><span className="control-eyebrow">CENTRO DE MONITOREO</span><h1>Control general</h1><p>Resumen operativo de los tres módulos de Compusystem.</p></div>

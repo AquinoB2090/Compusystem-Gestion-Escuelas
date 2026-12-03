@@ -12,5 +12,5 @@
     "rootDir": ".",
     "types": ["node"]
   },
-  "include": ["src/lib/clientStatement.ts", "tests/clientStatement.test.ts"]
+  "include": ["src/lib/clientStatement.ts", "src/lib/libreriaImages.ts", "src/lib/libreriaInvoiceImages.ts", "src/lib/libreriaInvoiceParsing.ts", "src/lib/libreriaSales.ts", "tests/clientStatement.test.ts", "tests/libreriaRules.test.ts"]
 }

@@ -11,6 +11,7 @@
     "start": "next start",
     "lint": "next lint",
     "test:clientes": "tsc -p tsconfig.test.json && node --test .next/test-clientes/tests/clientStatement.test.js",
+    "test:libreria": "tsc -p tsconfig.test.json && node --test .next/test-clientes/tests/libreriaRules.test.js",
     "usuarios:normalizar": "node --env-file=.env.local scripts/normalizar-usuarios.mjs"
   },
   "dependencies": {
@@ -21,8 +22,11 @@
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",
     "next": "^15.2.4",
+    "pdf-parse": "^2.4.5",
+    "pdfjs-dist": "5.4.296",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "sharp": "^0.35.5"
   },
   "devDependencies": {
     "@types/node": "^22.13.10",

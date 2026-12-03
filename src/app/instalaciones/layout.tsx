@@ -11,7 +11,7 @@ export default async function InstalacionesLayout({ children }: Readonly<{ child
   return <div className="installation-app">
     <InstallationNavigation role={profile.rol} name={profile.nombre} />
     <main className="installation-main">
-      <ModuleNavbar active="instalaciones" available={profile.rol === 'admin' ? ['escuela', 'instalaciones', 'taller', 'control'] : ['instalaciones', 'taller']} />
+      <ModuleNavbar active="instalaciones" available={profile.rol === 'admin' ? ['escuela', 'instalaciones', 'taller', 'libreria', 'control'] : ['instalaciones', 'taller', 'libreria']} />
       <div className="installation-main-inner">{children}</div>
     </main>
   </div>;

@@ -1,0 +1,2 @@
+.library-discount-config{display:flex;align-items:flex-end;gap:9px;margin-bottom:14px;padding:12px;border:1px solid #e8e2d1;border-radius:9px;background:#fbf8ee}.library-discount-config label{display:grid;gap:5px;color:#67675c;font-size:10px;font-weight:700}.library-discount-config input{width:110px;padding:8px;border:1px solid #e6e1d2;border-radius:7px;background:#fff;font:inherit;font-size:11px}
+@media(max-width:700px){.library-discount-config{align-items:stretch;flex-direction:column}.library-discount-config input{width:100%}}
