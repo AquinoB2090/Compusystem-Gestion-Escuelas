@@ -22,11 +22,11 @@ const text=(value:unknown,max=200)=>typeof value==='string'?value.trim().slice(0
 
 function normalizeInvoiceItem(value:unknown):{item:ParsedInvoiceLine}|{error:string}{
   if(!value||typeof value!=='object')return{error:'Hay un producto inválido.'};
-  const item=value as Record<string,unknown>,cost=Number(item.precio_costo),sale=item.precio_venta===null||item.precio_venta===''?null:Number(item.precio_venta),stock=Number(item.stock_actual);
-  if(!text(item.nombre,160)||!Number.isFinite(cost)||cost<0||cost>9999999999.99||sale!==null&&(!Number.isFinite(sale)||sale<0||sale>9999999999.99)||!Number.isSafeInteger(stock)||stock<0)return{error:'Revisa nombre, costo y stock de los productos.'};
+  const item=value as Record<string,unknown>,cost=Number(item.precio_costo),sale=item.precio_venta===null||item.precio_venta===''?null:Number(item.precio_venta),stock=Number(item.stock_actual),mode=item.tipo_presentacion==='caja'?'caja':'unidad',boxUnits=item.unidades_por_caja===''||item.unidades_por_caja==null?null:Number(item.unidades_por_caja),boxPrice=item.precio_venta_caja===''||item.precio_venta_caja==null?null:Number(item.precio_venta_caja);
+  if(!text(item.nombre,160)||!Number.isFinite(cost)||cost<0||cost>9999999999.99||sale!==null&&(!Number.isFinite(sale)||sale<0||sale>9999999999.99)||!Number.isSafeInteger(stock)||stock<0||mode==='caja'&&(!Number.isSafeInteger(boxUnits)||Number(boxUnits)<2||boxPrice===null||!Number.isFinite(boxPrice)||boxPrice<0||boxPrice>9999999999.99||stock*Number(boxUnits)>2147483647))return{error:'Revisa nombre, costos, stock y los datos de caja.'};
   const imagePath=text(item.imagen_path,500)||null,thumbnailPath=text(item.imagen_thumb_path,500)||null;
   if(!isLibraryImagePair(imagePath,thumbnailPath))return{error:'Cada producto debe tener una imagen válida.'};
-  return{item:{codigo:text(item.codigo,80),codigo_barras:text(item.codigo_barras,80),nombre:text(item.nombre,160),precio_costo:Math.round(cost*100)/100,precio_venta:sale===null?null:Math.round(sale*100)/100,stock_actual:stock,imagen_path:imagePath,imagen_thumb_path:thumbnailPath}};
+  return{item:{codigo:text(item.codigo,80),codigo_barras:text(item.codigo_barras,80),nombre:text(item.nombre,160),precio_costo:Math.round((mode==='caja'?cost/Number(boxUnits):cost)*10000)/10000,precio_venta:sale===null?null:Math.round(sale*100)/100,tipo_presentacion:mode,unidades_por_caja:mode==='caja'?Number(boxUnits):null,precio_venta_caja:mode==='caja'?Math.round(Number(boxPrice)*100)/100:null,stock_actual:mode==='caja'?stock*Number(boxUnits):stock,imagen_path:imagePath,imagen_thumb_path:thumbnailPath}};
 }
 
 function normalizeInvoiceItems(value:unknown):{items:ParsedInvoiceLine[]}|{error:string}{
@@ -107,7 +107,8 @@ export async function PATCH(request:Request){
   const body=await request.json().catch(()=>null) as Record<string,unknown>|null;
   const id=Number(body?.id);if(!Number.isSafeInteger(id)||id<1)return NextResponse.json({error:'Factura inválida.'},{status:400});
   if(body?.accion==='confirmar'){
-    const {data,error}=await auth.supabase.rpc('libreria_confirmar_factura_pendiente',{p_id:id,p_articulos:body.articulos});
+    const normalized=normalizeInvoiceItems(body.articulos);if('error' in normalized)return NextResponse.json({error:normalized.error},{status:400});
+    const {data,error}=await auth.supabase.rpc('libreria_confirmar_factura_con_presentaciones',{p_id:id,p_articulos:normalized.items});
     if(error)return NextResponse.json({error:error.message},{status:400});return NextResponse.json({registrados:data});
   }
   if(body?.accion==='confirmar_articulo'){
@@ -118,7 +119,7 @@ export async function PATCH(request:Request){
     const normalized=normalizeInvoiceItem(raw[index]);
     if('error' in normalized)return NextResponse.json({error:normalized.error},{status:400});
     const items=raw.map((value,position)=>position===index?normalized.item:value);
-    const {data,error}=await auth.supabase.rpc('libreria_confirmar_articulo_factura',{p_id:id,p_indice:index,p_articulos:items});
+    const {data,error}=await auth.supabase.rpc('libreria_confirmar_articulo_factura_con_presentacion',{p_id:id,p_indice:index,p_articulos:items});
     if(error)return NextResponse.json({error:error.message},{status:400});
     return NextResponse.json({restantes:data});
   }
