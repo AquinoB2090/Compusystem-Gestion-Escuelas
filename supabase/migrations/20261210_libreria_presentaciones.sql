@@ -3,7 +3,16 @@ begin;
 -- Inventory is stored in the smallest sellable unit. Existing records are
 -- migrated with a factor-one presentation, preserving all previous values.
 alter table public.libreria_articulos add column if not exists unidad_base text;
-update public.libreria_articulos set unidad_base=coalesce(nullif(unidad_base,''),unidad_medida,'unidad') where unidad_base is null or unidad_base='';
+do $$
+begin
+  if exists(select 1 from information_schema.columns where table_schema='public' and table_name='libreria_articulos' and column_name='unidad_medida') then
+    execute format('update public.libreria_articulos set unidad_base=coalesce(nullif(unidad_base,%L),%I,%L) where unidad_base is null or unidad_base=%L','', 'unidad_medida','unidad','');
+  elsif exists(select 1 from information_schema.columns where table_schema='public' and table_name='libreria_articulos' and column_name='unidad') then
+    execute format('update public.libreria_articulos set unidad_base=coalesce(nullif(unidad_base,%L),%I,%L) where unidad_base is null or unidad_base=%L','', 'unidad','unidad','');
+  else
+    update public.libreria_articulos set unidad_base='unidad' where unidad_base is null or unidad_base='';
+  end if;
+end $$;
 alter table public.libreria_articulos alter column unidad_base set default 'unidad';
 alter table public.libreria_articulos alter column unidad_base set not null;
 alter table public.libreria_articulos drop constraint if exists libreria_articulos_unidad_medida_check;
