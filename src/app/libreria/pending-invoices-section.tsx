@@ -12,6 +12,7 @@ const dateFormat=new Intl.DateTimeFormat('es-GT',{dateStyle:'medium',timeStyle:'
 export default function PendingInvoicesSection({onDone}:{onDone:()=>void}){
   const supabase=useMemo(()=>createClient(),[]);
   const [invoices,setInvoices]=useState<PendingInvoice[]>([]);const [file,setFile]=useState<File|null>(null);const [busy,setBusy]=useState(false);const [imageBusy,setImageBusy]=useState('');const [error,setError]=useState('');const [notice,setNotice]=useState('');
+  const imageUrl=(path:string|null)=>{if(!path)return null;if(path.startsWith('http'))return path;return supabase.storage.from('libreria-articulos').getPublicUrl(path).data.publicUrl;};
   const load=useCallback(async()=>{const response=await fetch('/api/libreria/facturas');const data=await response.json().catch(()=>({}));if(!response.ok){setError(data.error||'No se pudieron cargar las facturas.');return;}setInvoices(data.facturas||[]);},[]);
   useEffect(()=>{void load();},[load]);
   async function upload(){if(!file)return;if(file.size>20*1024*1024){setError('El PDF debe pesar como maximo 20 MB.');return;}setBusy(true);setError('');const user=(await supabase.auth.getUser()).data.user;if(!user){setBusy(false);setError('Inicia sesión para subir la factura.');return;}const path=`${user.id}/${crypto.randomUUID()}.pdf`;const uploaded=await supabase.storage.from('libreria-facturas').upload(path,file,{contentType:'application/pdf',upsert:false});if(uploaded.error){setBusy(false);setError('No se pudo subir el PDF.');return;}const response=await fetch('/api/libreria/facturas',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({storage_path:path,nombre_archivo:file.name})});const data=await response.json().catch(()=>({}));setBusy(false);if(!response.ok){setError(data.error||`No se pudo procesar la factura (error ${response.status}).`);return;}setFile(null);setNotice(`Factura procesada: ${data.articulos_detectados} productos detectados${data.imagenes_importadas?` y ${data.imagenes_importadas} imágenes importadas del PDF`:''}. Revisa los datos antes de confirmar.`);await load();}
@@ -41,7 +42,17 @@ export default function PendingInvoicesSection({onDone}:{onDone:()=>void}){
           <label>Precio de compra (Q)<input type="number" min="0" step="0.01" value={item.precio_costo} onChange={event=>change(invoice.id,index,'precio_costo',Number(event.target.value))}/></label>
           <label>Stock actual<input type="number" min="0" step="1" value={item.stock_actual} onChange={event=>change(invoice.id,index,'stock_actual',Number(event.target.value))}/></label>
           <label>Precio de venta (Q) *<input type="number" min="0.01" step="0.01" value={item.precio_venta??''} onChange={event=>change(invoice.id,index,'precio_venta',event.target.value===''?null:Number(event.target.value))}/></label>
-          <label className="library-pending-image">Imagen del producto *<input type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" disabled={imageBusy===`${invoice.id}-${index}`} onChange={event=>{const image=event.currentTarget.files?.[0];event.currentTarget.value='';void uploadImage(invoice.id,index,image);}}/>{item.imagen_path&&<small>Imagen lista</small>}</label>
+          <label className="library-pending-image">Imagen del producto *
+            <div className="library-pending-image-preview">
+              {item.imagen_path
+                ? <img src={imageUrl(item.imagen_thumb_path||item.imagen_path)||''} alt={`Miniatura de ${item.nombre||'producto'}`} loading="lazy"/>
+                : <span>Sin imagen</span>}
+              <span className="library-pending-image-control">
+                <input type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" disabled={imageBusy===`${invoice.id}-${index}`} onChange={event=>{const image=event.currentTarget.files?.[0];event.currentTarget.value='';void uploadImage(invoice.id,index,image);}}/>
+                {item.imagen_path&&<small>{imageBusy===`${invoice.id}-${index}`?'Actualizando imagen…':'Imagen lista'}</small>}
+              </span>
+            </div>
+          </label>
         </div>
       </div>)}</div>
       <div className="library-pending-footer"><button className="workshop-secondary" onClick={()=>addItem(invoice.id)}>＋ Agregar producto manualmente</button></div>

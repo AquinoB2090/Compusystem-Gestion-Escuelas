@@ -49,6 +49,10 @@
 .library-pending-fields input[type=file]{padding:6px 8px}
 .library-pending-name{grid-column:span 2}
 .library-pending-image{grid-column:1/-1}
+.library-pending-image-preview{display:flex;align-items:center;gap:12px;min-width:0}
+.library-pending-image-preview img{width:58px;height:58px;flex:none;object-fit:cover;border:1px solid var(--install-line);border-radius:8px;background:var(--install-surface)}
+.library-pending-image-preview>span{display:grid;width:58px;height:58px;flex:none;place-items:center;border:1px dashed var(--install-line);border-radius:8px;color:var(--install-muted);font-size:9px;font-weight:600;line-height:1.2;text-align:center}
+.library-pending-image-control{display:grid;min-width:0;flex:1;gap:5px}
 .library-pending-image small{color:var(--install-success);font-size:9px;font-weight:700}
 .library-pending-footer{display:flex;justify-content:flex-end}
 .library-pending-footer .workshop-secondary{font-size:10px}
