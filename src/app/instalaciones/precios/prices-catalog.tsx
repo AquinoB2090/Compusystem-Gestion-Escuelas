@@ -124,7 +124,8 @@ export default function PricesCatalog({ role }: { role: 'admin' | 'ventas' }) {
     if (!response.ok) { setManualError(result.error || 'No se pudo agregar el producto.'); return; }
     formElement.reset();
     setManualOpen(false);
-    setManualNotice('Producto agregado. El precio quedó pendiente de revisión.');
+    setManualNotice('Producto agregado directamente al catálogo. No requiere revisión.');
+    await load();
   }
 
   async function openProduct(row: PriceRow) {
@@ -185,9 +186,9 @@ export default function PricesCatalog({ role }: { role: 'admin' | 'ventas' }) {
   return <div className="installation-page">
     <div className="installation-page-heading"><div><span className="installation-eyebrow">CATÁLOGO</span><h1>Precios</h1><p>Consulta precios vigentes, compara opciones y arma tu cotización sin necesidad del bot.</p></div><a className="installation-primary-link price-draft-link" href="/instalaciones/cotizaciones">Ver borrador{quoteItems.length ? ` (${quoteItems.length})` : ''} <span>→</span></a></div>
     {role === 'admin' && <div className="price-manual-trigger"><button className="installation-primary-link" type="button" onClick={() => { setManualOpen((open) => !open); setManualError(''); }}>Agregar producto manualmente <span>＋</span></button></div>}
-    {manualNotice && <p className="price-draft-notice" role="status">{manualNotice} <a href="/instalaciones/precios/revision">Ir a revisión</a></p>}
+    {manualNotice && <p className="price-draft-notice" role="status">{manualNotice}</p>}
     {manualError && <div className="installation-alert" role="alert">{manualError}</div>}
-    {manualOpen && <section className="price-manual-panel" aria-label="Alta manual de producto"><div className="price-manual-heading"><div><span className="installation-eyebrow">ALTA INDIVIDUAL</span><h2>Agregar producto y costo</h2><p>Se guardará como pendiente de revisión antes de aparecer en el catálogo.</p></div><button className="price-modal-close" type="button" aria-label="Cerrar formulario" onClick={() => setManualOpen(false)}>×</button></div><form className="price-manual-form" onSubmit={addManualPrice}>
+    {manualOpen && <section className="price-manual-panel" aria-label="Alta de producto directo al catálogo"><div className="price-manual-heading"><div><span className="installation-eyebrow">ALTA DIRECTA</span><h2>Agregar producto al catálogo</h2><p>Este producto se publicará de inmediato y no pasará por revisión.</p></div><button className="price-modal-close" type="button" aria-label="Cerrar formulario" onClick={() => setManualOpen(false)}>×</button></div><form className="price-manual-form" onSubmit={addManualPrice}>
       <label>Categoría<select name="categoria" required defaultValue=""><option value="" disabled>Selecciona una categoría</option>{categories.map((item) => <option value={item.nombre} key={item.id}>{item.nombre}</option>)}</select></label>
       <label>Nombre del producto<input name="nombre" required maxLength={180} placeholder="Ej. Cámara IP para exterior" /></label>
       <label>Marca <span>Opcional</span><input name="marca" maxLength={100} /></label><label>Modelo <span>Opcional</span><input name="modelo" maxLength={120} /></label>
@@ -195,7 +196,7 @@ export default function PricesCatalog({ role }: { role: 'admin' | 'ventas' }) {
       <label>Proveedor<select name="proveedor_id" defaultValue=""><option value="">Sin proveedor</option>{providers.map((item) => <option value={item.id} key={item.id}>{item.nombre}</option>)}</select></label>
       <label>Costo unitario<input name="precio" type="number" min="0" max="10000000" step="0.01" required placeholder="0.00" /></label>
       <label>Moneda<select name="moneda" defaultValue="GTQ"><option value="GTQ">GTQ · Quetzales</option><option value="USD">USD · Dólares</option></select></label>
-      <div className="price-manual-actions"><button type="button" className="review-secondary" onClick={() => setManualOpen(false)}>Cancelar</button><button className="review-approve" type="submit" disabled={manualBusy}>{manualBusy ? 'Guardando…' : 'Guardar para revisión'}</button></div>
+      <div className="price-manual-actions"><button type="button" className="review-secondary" onClick={() => setManualOpen(false)}>Cancelar</button><button className="review-approve" type="submit" disabled={manualBusy}>{manualBusy ? 'Guardando…' : 'Agregar al catálogo'}</button></div>
     </form></section>}
     {quoteNotice && <p className="price-draft-notice" role="status">{quoteNotice}</p>}
     <section className="price-toolbar" aria-label="Filtros de precios">
