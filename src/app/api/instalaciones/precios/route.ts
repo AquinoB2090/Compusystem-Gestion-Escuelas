@@ -62,7 +62,7 @@ export async function POST(request: Request) {
     vigente_hasta: null,
     condiciones: null,
     confianza: 1,
-    estado: 'por_revisar',
+    estado: 'aprobado',
   });
   if (priceError) {
     console.error('No se pudo guardar el precio manual:', priceError.message);
@@ -70,4 +70,56 @@ export async function POST(request: Request) {
   }
 
   return NextResponse.json({ ok: true }, { status: 201 });
+}
+
+export async function PATCH(request: Request) {
+  const admin = await requireAdmin();
+  if ('error' in admin) return admin.error;
+  let body: Record<string, unknown>;
+  try {
+    const parsed: unknown = await request.json();
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid body');
+    body = parsed as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ error: 'La solicitud no contiene datos válidos.' }, { status: 400 });
+  }
+  const priceId = Number(body.precio_id);
+  const categoryName = text(body.categoria, 100);
+  const name = text(body.nombre, 180);
+  const brand = text(body.marca, 100) || null;
+  const model = text(body.modelo, 120) || null;
+  const description = text(body.descripcion, 1000) || null;
+  const cost = Number(body.costo_compra);
+  const currency = body.moneda;
+  const providerRaw = text(body.proveedor_id, 20);
+  const providerId = providerRaw ? Number(providerRaw) : null;
+  if (!Number.isSafeInteger(priceId) || priceId < 1 || !categoryName || !name
+    || !Number.isFinite(cost) || cost < 0 || cost > 10_000_000
+    || !['GTQ', 'USD'].includes(String(currency))
+    || (providerId !== null && (!Number.isSafeInteger(providerId) || providerId < 1))) {
+    return NextResponse.json({ error: 'Revisa la categoría, el nombre, el costo, la moneda y el proveedor.' }, { status: 400 });
+  }
+  const [{ data: price, error: priceLookupError }, { data: category, error: categoryError }] = await Promise.all([
+    admin.db.from('precios').select('producto_id').eq('id', priceId).maybeSingle(),
+    admin.db.from('categorias').select('id').eq('nombre', categoryName).maybeSingle(),
+  ]);
+  if (priceLookupError || !price) return NextResponse.json({ error: 'No se encontró el precio que quieres editar.' }, { status: 404 });
+  if (categoryError || !category) return NextResponse.json({ error: 'Selecciona una categoría válida.' }, { status: 400 });
+  if (providerId !== null) {
+    const { data: provider } = await admin.db.from('proveedores').select('id').eq('id', providerId).eq('activo', true).maybeSingle();
+    if (!provider) return NextResponse.json({ error: 'Selecciona un proveedor activo.' }, { status: 400 });
+  }
+  const { error: productError } = await admin.db.from('productos').update({
+    categoria_id: category.id, marca: brand, modelo: model, nombre: name, descripcion: description,
+  }).eq('id', price.producto_id);
+  if (productError) {
+    console.error('No se pudo editar el producto de instalaciones:', productError.message);
+    return NextResponse.json({ error: 'No se pudo actualizar el producto.' }, { status: 500 });
+  }
+  const { error: updateError } = await admin.db.from('precios').update({ precio: cost, moneda: currency, proveedor_id: providerId }).eq('id', priceId);
+  if (updateError) {
+    console.error('No se pudo editar el precio de instalaciones:', updateError.message);
+    return NextResponse.json({ error: 'El producto se actualizó, pero no se pudo guardar el costo.' }, { status: 500 });
+  }
+  return NextResponse.json({ ok: true });
 }

@@ -26,6 +26,7 @@ export default async function InstalacionesPage() {
     <section className="installation-start-grid">
       <article className="installation-start-card"><div className="installation-start-icon">₲</div><div><span className="installation-eyebrow">CONSULTA DE PRECIOS</span><h2>Encuentra opciones vigentes</h2><p>Compara precios aprobados, revisa promociones y consulta condiciones del proveedor.</p><a className="installation-primary-link" href="/instalaciones/precios">Abrir precios <span>→</span></a></div></article>
       <article className="installation-start-card"><div className="installation-start-icon">↗</div><div><span className="installation-eyebrow">CONTROL DE TRABAJOS</span><h2>Registra tus salidas</h2><p>Anota los lugares, fechas, trabajos realizados, cobros e inversión para conocer la ganancia.</p><a className="installation-primary-link" href="/instalaciones/salidas">Abrir salidas <span>→</span></a></div></article>
+      <article className="installation-start-card"><div className="installation-start-icon">▤</div><div><span className="installation-eyebrow">COTIZACIONES</span><h2>Historial de cotizaciones</h2><p>Consulta cotizaciones guardadas y vuelve a editar cualquiera, incluso las terminadas.</p><a className="installation-primary-link" href="/instalaciones/cotizaciones/historial">Ver historial <span>→</span></a></div></article>
     </section>
   </div>;
 }

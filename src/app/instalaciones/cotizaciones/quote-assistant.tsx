@@ -11,6 +11,7 @@ import { clearQuoteDraft, mergeQuoteItem, readQuoteDraft, saveQuoteDraft, subscr
 type ChatMessage = { role: 'user' | 'assistant'; content: string };
 type QuoteSuggestion = { precio_id: number; producto_id: number; categoria: string; descripcion: string; proveedor: string | null; precio: number; costo_compra?: number | null; moneda: 'GTQ' | 'USD'; condiciones: string | null };
 type QuoteResult = { message: string; questions: string[]; ready: boolean; items: QuoteItem[]; suggestions: QuoteSuggestion[] };
+type SavedQuote = { id: number; numero: string; cliente: string; nit: string; articulos: QuoteItem[]; estado: 'guardada' | 'finalizada'; creado_en: string };
 
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Guatemala' }).format(new Date());
 const money = (amount: number, currency: 'GTQ' | 'USD') => new Intl.NumberFormat('es-GT', { style: 'currency', currency }).format(amount);
@@ -30,6 +31,8 @@ export default function QuoteAssistant({ salesperson, role }: { salesperson: str
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [editingQuoteId, setEditingQuoteId] = useState<number | null>(null);
+  const [editingQuoteNumber, setEditingQuoteNumber] = useState('');
   const [error, setError] = useState('');
   const [quoteDate] = useState(today);
   const threadRef = useRef<HTMLDivElement>(null);
@@ -41,6 +44,21 @@ export default function QuoteAssistant({ salesperson, role }: { salesperson: str
       setItems((current) => JSON.stringify(current) === JSON.stringify(next) ? current : next);
     });
   }, []);
+  useEffect(() => {
+    const quoteId = Number(new URLSearchParams(window.location.search).get('editar'));
+    if (!Number.isSafeInteger(quoteId) || quoteId < 1) return;
+    let cancelled = false;
+    void supabase.from('instalaciones_cotizaciones').select('id,numero,cliente,nit,articulos,estado').eq('id', quoteId).maybeSingle().then(({ data, error: loadError }) => {
+      if (cancelled) return;
+      if (loadError || !data) { setError('No se pudo abrir la cotización guardada.'); return; }
+      const quote = data as SavedQuote;
+      setItems(quote.articulos.map((item) => ({ ...item, line_total: item.quantity * item.unit_price })));
+      setCustomer(quote.cliente); setNit(quote.nit); setEditingQuoteId(quote.id); setEditingQuoteNumber(quote.numero);
+      setMargins(Object.fromEntries(quote.articulos.map((item) => [`${item.precio_id}|${item.option_group ?? ''}`, String((item as QuoteItem & { margen?: number }).margen ?? 30)])));
+      setNotice(`Editando ${quote.numero}.`);
+    });
+    return () => { cancelled = true; };
+  }, [supabase]);
   useEffect(() => {
     if (draftLoaded) saveQuoteDraft(items);
   }, [items, draftLoaded]);
@@ -75,8 +93,11 @@ export default function QuoteAssistant({ salesperson, role }: { salesperson: str
   }));
   const hasAlternatives = groups.length > 1 && groups.some((group) => group.label !== 'Cotización');
   const marginKey = (item: QuoteItem) => `${item.precio_id}|${item.option_group ?? ''}`;
-  const marginFor = (item: QuoteItem) => Math.min(9999, Math.max(0, Number(margins[marginKey(item)] ?? 0) || 0));
-  const priceWithMargin = (item: QuoteItem) => Math.round(item.unit_price * (1 + marginFor(item) / 100) * 100) / 100;
+  const marginFor = (item: QuoteItem) => Math.min(9999, Math.max(0, Number(margins[marginKey(item)] ?? 30) || 0));
+  const priceWithMargin = (item: QuoteItem) => {
+    const cost = item.purchase_price != null ? item.purchase_price : item.unit_price / 1.3;
+    return Math.round(cost * (1 + marginFor(item) / 100) * 100) / 100;
+  };
   const totalFor = (groupItems: QuoteItem[]) => groupItems.reduce((sum, item) => sum + item.quantity * priceWithMargin(item), 0);
   const changeMargin = (item: QuoteItem, value: string) => setMargins((current) => ({ ...current, [marginKey(item)]: value }));
   const hasMixedCurrency = (list: QuoteItem[]) => [...new Set(list.map((item) => item.moneda))].length > 1;
@@ -121,6 +142,35 @@ export default function QuoteAssistant({ salesperson, role }: { salesperson: str
   function changeQuantity(priceId: number, optionGroup: string | null, raw: string) {
     const quantity = Math.max(1, Math.min(10000, Math.floor(Number(raw) || 1)));
     setItems((current) => current.map((item) => item.precio_id === priceId && item.option_group === optionGroup ? { ...item, quantity, line_total: quantity * item.unit_price } : item));
+  }
+
+  function removeItem(priceId: number, optionGroup: string | null) {
+    setItems((current) => current.filter((item) => !(item.precio_id === priceId && item.option_group === optionGroup)));
+  }
+
+  function editItem(item: QuoteItem, field: 'descripcion' | 'unit_price', value: string) {
+    setItems((current) => current.map((row) => row.precio_id === item.precio_id && row.option_group === item.option_group
+      ? { ...row, [field]: field === 'unit_price' ? Math.max(0, Number(value) || 0) : value, line_total: row.quantity * (field === 'unit_price' ? Math.max(0, Number(value) || 0) : row.unit_price) }
+      : row));
+  }
+
+  function addLabor() {
+    if (items.some((item) => item.precio_id === -1)) return;
+    setItems((current) => [...current, { precio_id: -1, producto_id: -1, categoria: 'Mano de obra', descripcion: 'Mano de obra', proveedor: null, quantity: 1, unit_price: 0, purchase_price: 0, moneda: current[0]?.moneda || 'GTQ', line_total: 0, condiciones: null, option_group: null, addedManually: true }]);
+  }
+
+  async function saveQuote() {
+    if (!items.length) return;
+    const currency = items[0].moneda;
+    const number = editingQuoteId === null ? `COT-${quoteDate.replaceAll('-', '')}-${Date.now().toString().slice(-6)}` : editingQuoteNumber;
+    const payload = { numero: number, cliente: customer, nit, moneda: currency, articulos: items.map((item) => ({ ...item, precio_final: priceWithMargin(item), margen: marginFor(item) })), total: groups.reduce((sum, group) => sum + totalFor(group.items), 0), estado: 'guardada' };
+    const query = editingQuoteId === null
+      ? supabase.from('instalaciones_cotizaciones').insert(payload).select('id,numero,cliente,nit,articulos,estado,creado_en').single()
+      : supabase.from('instalaciones_cotizaciones').update({ ...payload, actualizado_en: new Date().toISOString() }).eq('id', editingQuoteId).select('id,numero,cliente,nit,articulos,estado,creado_en').single();
+    const { data, error: saveError } = await query;
+    if (saveError) { setError('No se pudo guardar la cotización. Aplica primero la migración de cotizaciones.'); return; }
+    if (data) { const saved = data as SavedQuote; setEditingQuoteId(saved.id); setEditingQuoteNumber(saved.numero); }
+    setNotice(`Cotización ${number} guardada en el historial.`);
   }
 
   function addSuggestedProduct(product: QuoteSuggestion) {
@@ -281,7 +331,7 @@ export default function QuoteAssistant({ salesperson, role }: { salesperson: str
         {!items.length ? <div className="quote-empty"><span>＋</span><b>Aún no hay productos</b><small>Agrega productos desde Precios o describe lo que necesitas en el chat.</small><a className="installation-primary-link" href="/instalaciones/precios">Ir a Precios <span>→</span></a></div> : <div className="quote-items-list">
           {groups.map((group) => <section className="quote-option-group" key={group.label}>
             {hasAlternatives && <h3 className="quote-option-heading">{group.label}</h3>}
-            {group.items.map((item) => <article className="quote-item-row" key={`${item.precio_id}-${group.label}`}><div className="quote-item-name"><b>{item.descripcion}</b><small>{item.categoria}{item.proveedor ? ` · ${item.proveedor}` : ''}</small>{item.condiciones && <small>{item.condiciones}</small>}<label className="quote-item-margin">Margen de venta (%)<input type="number" min={0} max={9999} step="0.01" value={margins[marginKey(item)] ?? '0'} onChange={(event) => changeMargin(item, event.target.value)} /></label></div><label className="quote-quantity">Cant.<input type="number" min={1} max={10000} step={1} value={item.quantity} onChange={(event) => changeQuantity(item.precio_id, item.option_group, event.target.value)} /></label><div className="quote-item-price"><small>{item.purchase_price !== null && item.purchase_price !== undefined ? `${money(item.purchase_price, item.moneda)} c/u` : 'Costo no disponible'}</small><b>{money(item.quantity * priceWithMargin(item), item.moneda)}</b></div></article>)}
+            {group.items.map((item) => <article className="quote-item-row" key={`${item.precio_id}-${group.label}`}><div className="quote-item-name"><input aria-label="Descripción del artículo" value={item.descripcion} onChange={(event) => editItem(item, 'descripcion', event.target.value)} /><small>{item.categoria}{item.proveedor ? ` · ${item.proveedor}` : ''}</small>{item.condiciones && <small>{item.condiciones}</small>}<label className="quote-item-margin">Margen sobre costo de compra (%)<input type="number" min={0} max={9999} step="0.01" value={margins[marginKey(item)] ?? '30'} onChange={(event) => changeMargin(item, event.target.value)} /></label><button type="button" className="review-danger" onClick={() => removeItem(item.precio_id, item.option_group)}>Eliminar artículo</button></div><label className="quote-quantity">Cant.<input type="number" min={1} max={10000} step={1} value={item.quantity} onChange={(event) => changeQuantity(item.precio_id, item.option_group, event.target.value)} /></label><div className="quote-item-price"><small>{item.purchase_price !== null && item.purchase_price !== undefined ? `${money(item.purchase_price, item.moneda)} costo c/u` : 'Costo no disponible'} · venta c/u <input aria-label="Precio unitario de venta" type="number" min={0} step="0.01" value={priceWithMargin(item)} onChange={(event) => { const cost = Math.max(0, Number(event.target.value) || 0) / (1 + marginFor(item) / 100); setItems((current) => current.map((row) => row.precio_id === item.precio_id ? { ...row, purchase_price: cost, unit_price: cost * 1.3 } : row)); }} /></small><b>{money(item.quantity * priceWithMargin(item), item.moneda)}</b></div></article>)}
             <div className="quote-option-total"><span>{hasAlternatives ? `Total ${group.label}` : 'Total'}</span><b>{money(totalFor(group.items), group.items[0].moneda)}</b></div>
           </section>)}
           <small className="quote-no-tax">No se agrega IVA.</small>
@@ -293,7 +343,7 @@ export default function QuoteAssistant({ salesperson, role }: { salesperson: str
             return <article className="quote-product-card" key={product.precio_id}><span>{product.categoria}</span><b>{product.descripcion}</b>{product.proveedor && <small>{product.proveedor}</small>}{product.condiciones && <small>{product.condiciones}</small>}<div><strong>{money(product.precio, product.moneda)}</strong><button type="button" onClick={() => addSuggestedProduct(product)} disabled={alreadyAdded}>{alreadyAdded ? 'Agregado' : 'Agregar'}</button></div></article>;
           })}</div>}
         </section>
-        <div className="quote-download-actions"><button className="quote-download-button" type="button" onClick={downloadWord} disabled={!items.length || exporting}>{exporting ? 'Creando Word…' : hasAlternatives ? 'Descargar opciones en Word' : 'Descargar cotización Word'}</button><button className="quote-download-button quote-download-pdf" type="button" onClick={downloadPdf} disabled={!items.length}>{hasAlternatives ? 'Descargar opciones PDF' : 'Descargar cotización PDF'}</button></div>
+        <div className="quote-download-actions"><button type="button" className="review-secondary" onClick={addLabor} disabled={items.some((item) => item.precio_id === -1)}>Agregar mano de obra</button><button type="button" className="review-approve" onClick={() => void saveQuote()} disabled={!items.length}>Guardar cotización</button><button className="quote-download-button" type="button" onClick={downloadWord} disabled={!items.length || exporting}>{exporting ? 'Creando Word…' : hasAlternatives ? 'Descargar opciones en Word' : 'Descargar cotización Word'}</button><button className="quote-download-button quote-download-pdf" type="button" onClick={downloadPdf} disabled={!items.length}>{hasAlternatives ? 'Descargar opciones PDF' : 'Descargar cotización PDF'}</button></div>
       </section>
     </div>
   </div>;

@@ -67,3 +67,60 @@
 .quote-margin-field{display:grid;grid-template-columns:minmax(130px,1fr) minmax(90px,130px);align-items:center;gap:8px;margin:0 0 14px;padding:11px;border:1px solid var(--install-line);border-radius:8px;color:var(--install-ink);font-size:10px;font-weight:700}.quote-margin-field input{height:34px;padding:0 8px;border:1px solid var(--install-line);border-radius:6px;color:var(--install-ink);font:inherit}.quote-margin-field small{grid-column:1/-1;color:var(--install-muted);font-size:9px;font-weight:400}.quote-download-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}.quote-download-actions .quote-download-button{margin-top:0}.quote-download-pdf{border:1px solid var(--install-accent);background:var(--install-surface);color:var(--install-accent)}.quote-download-pdf:hover{background:var(--install-accent-soft)}@media(max-width:500px){.quote-download-actions{grid-template-columns:1fr}}
 .quote-margin-field{display:none}.quote-item-margin{display:flex;align-items:center;gap:6px;color:var(--install-muted);font-size:8px}.quote-item-margin input{width:72px;height:27px;padding:0 5px;border:1px solid var(--install-line);border-radius:5px;color:var(--install-ink);font:inherit;font-size:9px}
 .quote-purchase-price{color:var(--install-muted);font-size:9px}
+.outing-quote-breakdown{margin-top:14px;padding:13px;border:1px solid var(--install-line);border-radius:9px;background:var(--install-bg)}
+.outing-quote-heading,.outing-quote-line{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.outing-quote-heading>div{display:grid;gap:4px}.outing-quote-heading strong{color:var(--install-ink);font-size:11px}.outing-quote-heading>b{color:var(--install-ink);font-size:13px;white-space:nowrap}
+.outing-quote-lines{display:grid;gap:8px;margin-top:11px;padding-top:10px;border-top:1px solid var(--install-line)}
+.outing-quote-line{color:var(--install-ink);font-size:10px}.outing-quote-line>span{display:grid;gap:3px}.outing-quote-line small{color:var(--install-muted);font-size:9px}.outing-quote-line>b{white-space:nowrap}
+.installation-alarm-stack{position:fixed;z-index:120;top:18px;right:18px;display:grid;width:min(390px,calc(100vw - 28px));gap:9px;pointer-events:none}
+.installation-alarm{display:grid;grid-template-columns:30px minmax(0,1fr) 25px;align-items:start;gap:10px;padding:13px 12px;border:1px solid var(--install-line);border-radius:12px;background:var(--install-surface);box-shadow:0 12px 35px #20241c24;animation:installation-alarm-in .2s ease-out;pointer-events:auto}
+.installation-alarm>span{display:grid;width:26px;height:26px;place-items:center;border-radius:50%;background:var(--install-success-soft);color:var(--install-success);font-size:13px;font-weight:800}
+.installation-alarm p{margin:3px 0 0;color:var(--install-ink);font-size:12px;line-height:1.45;overflow-wrap:anywhere}
+.installation-alarm button{border:0;background:transparent;color:var(--install-muted);font-size:20px;line-height:1;cursor:pointer}
+.installation-alarm-error{border-color:#efcaca}.installation-alarm-error>span{background:var(--install-danger-soft);color:var(--install-danger)}
+@keyframes installation-alarm-in{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:600px){.installation-alarm-stack{top:10px;right:10px;width:calc(100vw - 20px)}}
+.price-card-edit{width:100%;min-height:35px;border:0;border-top:1px solid var(--install-line);background:var(--install-surface);color:var(--install-ink);font:inherit;font-size:10px;font-weight:700;text-align:left;padding:0 12px;cursor:pointer}
+.price-card-edit:hover{background:var(--install-bg);color:var(--install-accent-deep)}
+.price-edit-modal{width:min(720px,100%)}
+.price-edit-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}
+.price-edit-form label{display:grid;gap:6px;color:var(--install-ink);font-size:11px;font-weight:700}
+.price-edit-form input,.price-edit-form select,.price-edit-form textarea{width:100%;min-width:0;min-height:39px;padding:8px 10px;border:1px solid var(--install-line);border-radius:8px;background:var(--install-surface);color:var(--install-ink);font:inherit;font-size:12px}
+.price-edit-form textarea{resize:vertical;line-height:1.5}
+.price-edit-wide,.price-edit-actions{grid-column:1/-1}
+.price-edit-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:5px}
+.price-edit-actions button{min-height:38px}
+@media(max-width:500px){.price-edit-form{grid-template-columns:1fr}.price-edit-wide,.price-edit-actions{grid-column:auto}.price-edit-actions{flex-direction:column-reverse}.price-edit-actions button{width:100%}}
+.quote-draft-card{padding:22px;border-color:#e6e9ed;box-shadow:0 14px 38px #20241c0b}
+.quote-draft-heading{align-items:center;padding-bottom:17px}
+.quote-draft-heading h2{font-size:19px;letter-spacing:-.35px}
+.quote-customer-fields{gap:12px;margin:18px 0;padding:14px;border:1px solid var(--install-line);border-radius:12px;background:var(--install-bg)}
+.quote-customer-fields label{gap:7px;font-size:11px}
+.quote-customer-fields input{height:42px;padding:0 12px;border-radius:8px;font-size:12px}
+.quote-item-row{grid-template-columns:minmax(0,1fr) 68px minmax(115px,auto);gap:14px;margin:10px 0;padding:15px;border:1px solid var(--install-line);border-radius:11px;background:var(--install-surface);box-shadow:0 3px 12px #20241c08}
+.quote-item-name{display:grid;gap:8px;min-width:0}
+.quote-item-name>input{width:100%;min-height:38px;padding:0 10px;border:1px solid var(--install-line);border-radius:7px;background:var(--install-bg);color:var(--install-ink);font:inherit;font-size:12px;font-weight:700}
+.quote-item-name>small{font-size:10px;line-height:1.5}
+.quote-item-margin{justify-content:space-between;max-width:300px;font-size:10px}
+.quote-item-margin input{width:78px;height:34px;border-radius:7px;font-size:11px}
+.quote-item-price{display:grid;align-content:center;gap:8px;min-width:130px;text-align:right}
+.quote-item-price small{font-size:9px;line-height:1.5}
+.quote-item-price small input{display:block;width:100%;height:34px;margin-top:5px;padding:0 8px;border:1px solid var(--install-line);border-radius:7px;color:var(--install-ink);font:inherit;font-size:11px;text-align:right}
+.quote-item-price>b{font-size:16px;letter-spacing:-.2px}
+.quote-quantity{align-content:center;gap:7px;font-size:10px}
+.quote-quantity input{width:100%;height:38px;padding:0 7px;border:1px solid var(--install-line);border-radius:7px;color:var(--install-ink);font:inherit;font-size:12px;text-align:center}
+.quote-option-total{margin-top:8px;padding:14px 3px;font-size:12px}
+.quote-option-total b{font-size:16px}
+.quote-download-actions{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;margin-top:18px}
+.quote-download-actions>button{min-height:42px;border-radius:8px;font-size:10px}
+.quote-history{scroll-margin-top:20px}
+.quote-history-main{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.quote-history-main h3{margin:5px 0;color:var(--install-ink);font-size:14px}
+.quote-history-main small{color:var(--install-muted);font-size:10px}
+.quote-history-main>b{color:var(--install-ink);font-size:16px;white-space:nowrap}
+.quote-history-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:13px;padding-top:12px;border-top:1px solid var(--install-line)}
+.quote-history-actions .installation-primary-link,.quote-history-actions button{min-height:36px;margin:0;font-size:10px}
+.quote-history-card{padding:16px}
+@media(max-width:500px){.quote-history-main{align-items:flex-start;flex-direction:column}.quote-history-actions{flex-direction:column}.quote-history-actions>*{width:100%;justify-content:center}}
+.installation-start-card .installation-primary-link{display:inline-flex;align-items:center;gap:8px;margin-top:9px}
+@media(max-width:600px){.quote-draft-card{padding:14px}.quote-item-row{grid-template-columns:minmax(0,1fr) 58px;gap:10px;padding:12px}.quote-item-price{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;min-width:0;text-align:left}.quote-item-price small{max-width:65%}.quote-item-price small input{max-width:190px;text-align:left}.quote-item-price>b{font-size:15px}.quote-item-margin{max-width:none}.quote-download-actions{grid-template-columns:1fr}.installation-start-card .installation-primary-link{width:fit-content}}
