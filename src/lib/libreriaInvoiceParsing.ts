@@ -4,6 +4,9 @@ export type ParsedInvoiceLine={
   nombre:string;
   precio_costo:number;
   precio_venta:number|null;
+  tipo_presentacion?:'unidad'|'caja';
+  unidades_por_caja?:number|null;
+  precio_venta_caja?:number|null;
   stock_actual:number;
   imagen_path:string|null;
   imagen_thumb_path:string|null;
@@ -199,6 +202,9 @@ function parseBlock(lines:string[]):ParsedInvoiceLine|null{
     nombre:name.slice(0,160),
     precio_costo:price.value,
     precio_venta:null,
+    tipo_presentacion:'unidad',
+    unidades_por_caja:null,
+    precio_venta_caja:null,
     stock_actual:quantity?.value??1,
     imagen_path:null,
     imagen_thumb_path:null,
