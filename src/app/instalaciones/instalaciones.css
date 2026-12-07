@@ -101,5 +101,13 @@
 .quote-download-actions{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;margin-top:18px}
 .quote-download-actions>button{min-height:42px;border-radius:8px;font-size:10px}
 .quote-history{scroll-margin-top:20px}
+.quote-history-main{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.quote-history-main h3{margin:5px 0;color:var(--install-ink);font-size:14px}
+.quote-history-main small{color:var(--install-muted);font-size:10px}
+.quote-history-main>b{color:var(--install-ink);font-size:16px;white-space:nowrap}
+.quote-history-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:13px;padding-top:12px;border-top:1px solid var(--install-line)}
+.quote-history-actions .installation-primary-link,.quote-history-actions button{min-height:36px;margin:0;font-size:10px}
+.quote-history-card{padding:16px}
+@media(max-width:500px){.quote-history-main{align-items:flex-start;flex-direction:column}.quote-history-actions{flex-direction:column}.quote-history-actions>*{width:100%;justify-content:center}}
 .installation-start-card .installation-primary-link{display:inline-flex;align-items:center;gap:8px;margin-top:9px}
 @media(max-width:600px){.quote-draft-card{padding:14px}.quote-item-row{grid-template-columns:minmax(0,1fr) 58px;gap:10px;padding:12px}.quote-item-price{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;min-width:0;text-align:left}.quote-item-price small{max-width:65%}.quote-item-price small input{max-width:190px;text-align:left}.quote-item-price>b{font-size:15px}.quote-item-margin{max-width:none}.quote-download-actions{grid-template-columns:1fr}.installation-start-card .installation-primary-link{width:fit-content}}

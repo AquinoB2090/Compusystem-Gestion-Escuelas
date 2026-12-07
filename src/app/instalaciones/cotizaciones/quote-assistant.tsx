@@ -31,8 +31,8 @@ export default function QuoteAssistant({ salesperson, role }: { salesperson: str
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [savedQuotes, setSavedQuotes] = useState<SavedQuote[]>([]);
   const [editingQuoteId, setEditingQuoteId] = useState<number | null>(null);
+  const [editingQuoteNumber, setEditingQuoteNumber] = useState('');
   const [error, setError] = useState('');
   const [quoteDate] = useState(today);
   const threadRef = useRef<HTMLDivElement>(null);
@@ -44,7 +44,21 @@ export default function QuoteAssistant({ salesperson, role }: { salesperson: str
       setItems((current) => JSON.stringify(current) === JSON.stringify(next) ? current : next);
     });
   }, []);
-  useEffect(() => { void supabase.from('instalaciones_cotizaciones').select('id,numero,cliente,nit,articulos,estado,creado_en').order('creado_en', { ascending: false }).then(({ data }) => setSavedQuotes((data || []) as SavedQuote[])); }, [supabase]);
+  useEffect(() => {
+    const quoteId = Number(new URLSearchParams(window.location.search).get('editar'));
+    if (!Number.isSafeInteger(quoteId) || quoteId < 1) return;
+    let cancelled = false;
+    void supabase.from('instalaciones_cotizaciones').select('id,numero,cliente,nit,articulos,estado').eq('id', quoteId).maybeSingle().then(({ data, error: loadError }) => {
+      if (cancelled) return;
+      if (loadError || !data) { setError('No se pudo abrir la cotización guardada.'); return; }
+      const quote = data as SavedQuote;
+      setItems(quote.articulos.map((item) => ({ ...item, line_total: item.quantity * item.unit_price })));
+      setCustomer(quote.cliente); setNit(quote.nit); setEditingQuoteId(quote.id); setEditingQuoteNumber(quote.numero);
+      setMargins(Object.fromEntries(quote.articulos.map((item) => [`${item.precio_id}|${item.option_group ?? ''}`, String((item as QuoteItem & { margen?: number }).margen ?? 30)])));
+      setNotice(`Editando ${quote.numero}.`);
+    });
+    return () => { cancelled = true; };
+  }, [supabase]);
   useEffect(() => {
     if (draftLoaded) saveQuoteDraft(items);
   }, [items, draftLoaded]);
@@ -148,28 +162,15 @@ export default function QuoteAssistant({ salesperson, role }: { salesperson: str
   async function saveQuote() {
     if (!items.length) return;
     const currency = items[0].moneda;
-    const number = editingQuoteId === null ? `COT-${quoteDate.replaceAll('-', '')}-${Date.now().toString().slice(-6)}` : savedQuotes.find((item) => item.id === editingQuoteId)?.numero || `COT-${quoteDate.replaceAll('-', '')}-${Date.now().toString().slice(-6)}`;
+    const number = editingQuoteId === null ? `COT-${quoteDate.replaceAll('-', '')}-${Date.now().toString().slice(-6)}` : editingQuoteNumber;
     const payload = { numero: number, cliente: customer, nit, moneda: currency, articulos: items.map((item) => ({ ...item, precio_final: priceWithMargin(item), margen: marginFor(item) })), total: groups.reduce((sum, group) => sum + totalFor(group.items), 0), estado: 'guardada' };
     const query = editingQuoteId === null
       ? supabase.from('instalaciones_cotizaciones').insert(payload).select('id,numero,cliente,nit,articulos,estado,creado_en').single()
       : supabase.from('instalaciones_cotizaciones').update({ ...payload, actualizado_en: new Date().toISOString() }).eq('id', editingQuoteId).select('id,numero,cliente,nit,articulos,estado,creado_en').single();
     const { data, error: saveError } = await query;
     if (saveError) { setError('No se pudo guardar la cotización. Aplica primero la migración de cotizaciones.'); return; }
-    if (data) { const saved = data as SavedQuote; setEditingQuoteId(saved.id); setSavedQuotes((current) => [saved, ...current.filter((item) => item.id !== saved.id)]); }
+    if (data) { const saved = data as SavedQuote; setEditingQuoteId(saved.id); setEditingQuoteNumber(saved.numero); }
     setNotice(`Cotización ${number} guardada en el historial.`);
-  }
-
-  async function markQuoteFinished(quote: SavedQuote) {
-    const { error: updateError } = await supabase.from('instalaciones_cotizaciones').update({ estado: 'finalizada' }).eq('id', quote.id);
-    if (updateError) { setError('No se pudo actualizar el estado de la cotización.'); return; }
-    setSavedQuotes((current) => current.map((item) => item.id === quote.id ? { ...item, estado: 'finalizada' } : item));
-  }
-
-  function continueQuote(quote: SavedQuote) {
-    setItems(quote.articulos.map((item) => ({ ...item, line_total: item.quantity * item.unit_price })));
-    setCustomer(quote.cliente); setNit(quote.nit); setEditingQuoteId(quote.id);
-    setMargins(Object.fromEntries(quote.articulos.map((item) => [marginKey(item), String((item as QuoteItem & { margen?: number }).margen ?? 30)])));
-    setNotice(`Editando ${quote.numero}.`);
   }
 
   function addSuggestedProduct(product: QuoteSuggestion) {
@@ -311,7 +312,6 @@ export default function QuoteAssistant({ salesperson, role }: { salesperson: str
 
   return <div className="installation-page">
     <div className="installation-page-heading"><div><span className="installation-eyebrow">ASISTENTE DE VENTAS</span><h1>Cotizaciones</h1><p>Arma tu borrador desde el catálogo de Precios o con el asistente, con precios de venta vigentes.</p></div></div>
-    <section id="historial" className="outing-history quote-history"><div className="outing-history-heading"><div><span className="installation-eyebrow">HISTORIAL</span><h2>Cotizaciones guardadas</h2></div><span>{savedQuotes.length}</span></div>{!savedQuotes.length ? <div className="price-empty"><b>Aún no hay cotizaciones guardadas</b><span>Guarda una cotización para verla aquí.</span></div> : <div className="outing-list">{savedQuotes.map((quote) => <article className="outing-card" key={quote.id}><div className="outing-card-heading"><div><h3>{quote.numero} · {quote.cliente || 'Sin cliente'}</h3><small>{new Date(quote.creado_en).toLocaleDateString('es-GT')} · {quote.estado === 'finalizada' ? 'Terminada' : 'Guardada'}</small></div><div className="outing-active-actions"><button type="button" className="review-secondary" onClick={() => continueQuote(quote)}>Continuar editando</button>{quote.estado !== 'finalizada' && <button type="button" className="review-approve" onClick={() => void markQuoteFinished(quote)}>Marcar terminada</button>}</div></div></article>)}</div>}</section>
     <div className="quote-workspace">
       <section className="quote-chat-card" aria-label="Chat para cotizar">
         <div className="quote-card-heading"><span className="quote-assistant-mark">C</span><div><b>Asistente de cotizaciones</b><small>Catálogo de productos con precio aprobado</small></div><span className="quote-online-dot" title="Disponible" /></div>
