@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { createClient } from '@/lib/supabase/client';
 
 export type InstallationOuting = {
@@ -17,12 +17,14 @@ export type InstallationOuting = {
   estado: 'activa' | 'finalizada';
   creado_en: string;
   creado_por: string;
+  cotizacion_id?: number | null;
 };
 
 const outingColumns = 'id,lugar,fecha_inicio,fecha_fin,trabajo_realizado,cobrado,invertido,factura,descuento_factura,ganancia,estado,creado_en,creado_por';
 const money = (amount: number) => `Q ${Number(amount || 0).toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const daysBetween = (start: string, end: string) => Math.max(1, Math.ceil((Date.parse(end) - Date.parse(start)) / 86400000));
 const dateTimeLabel = (value: string) => new Intl.DateTimeFormat('es-GT', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+type SavedQuote = { id: number; numero: string; cliente: string; total: number };
 
 export default function OutingsManager({ initialOutings }: { initialOutings: InstallationOuting[] }) {
   const [outings, setOutings] = useState(initialOutings);
@@ -30,6 +32,8 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
   const [finishingId, setFinishingId] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [quotes, setQuotes] = useState<SavedQuote[]>([]);
+  useEffect(() => { void createClient().from('instalaciones_cotizaciones').select('id,numero,cliente,total').order('creado_en', { ascending: false }).then(({ data }) => setQuotes((data || []) as SavedQuote[])); }, []);
   const completed = useMemo(() => outings.filter(outing => outing.estado === 'finalizada'), [outings]);
   const active = useMemo(() => outings.filter(outing => outing.estado === 'activa'), [outings]);
   const totals = useMemo(() => completed.reduce((sum, outing) => ({
@@ -51,6 +55,7 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
       lugar: String(form.get('lugar') || '').trim(),
       estado: 'activa',
       creado_por: user.id,
+      cotizacion_id: form.get('cotizacion_id') ? Number(form.get('cotizacion_id')) : null,
     }).select(outingColumns).single();
     if (saveError) { setError('No se pudo iniciar la salida. Revisa el lugar e intenta de nuevo.'); setBusy(false); return; }
     setOutings(current => [data as InstallationOuting, ...current]);
@@ -79,7 +84,7 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
   }
 
   return <>
-    <section className="outing-summary" aria-label="Resumen de salidas">
+    <section className="outing-summary" aria-label="Resumen de órdenes de trabajo">
       <article className="outing-active-total"><span>Instalaciones activas</span><b>{active.length}</b></article>
       <article><span>Total cobrado</span><b>{money(totals.cobrado)}</b></article>
       <article><span>Total invertido</span><b>{money(totals.invertido)}</b></article>
@@ -87,10 +92,11 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
     </section>
 
     <section className="outing-panel">
-      <div className="outing-panel-heading"><div><span className="installation-eyebrow">NUEVA INSTALACIÓN</span><h2>Iniciar salida</h2><p>Guarda el lugar al comenzar. Agrega el trabajo, cobro e inversión al finalizar.</p></div></div>
+      <div className="outing-panel-heading"><div><span className="installation-eyebrow">NUEVA INSTALACIÓN</span><h2>Iniciar orden de trabajo</h2><p>Guarda el lugar al comenzar. Agrega el trabajo, cobro e inversión al finalizar.</p></div></div>
       <form className="outing-form outing-start-form" onSubmit={startOuting}>
         <label>Lugar<input name="lugar" required maxLength={180} placeholder="Cliente, municipio o dirección" /></label>
-        <div className="outing-form-actions"><button className="installation-primary-link" type="submit" disabled={busy !== false}>{busy === 'start' ? 'Iniciando…' : 'Iniciar instalación'} <span>→</span></button></div>
+        <label>Cotización realizada <span>Opcional</span><select name="cotizacion_id" defaultValue=""><option value="">Sin cotización</option>{quotes.map((quote) => <option key={quote.id} value={quote.id}>{quote.numero} · {quote.cliente || 'Sin cliente'} · {money(quote.total)}</option>)}</select></label>
+        <div className="outing-form-actions"><button className="installation-primary-link" type="submit" disabled={busy !== false}>{busy === 'start' ? 'Iniciando…' : 'Iniciar orden de trabajo'} <span>→</span></button></div>
       </form>
     </section>
 

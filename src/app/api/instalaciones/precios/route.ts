@@ -62,7 +62,7 @@ export async function POST(request: Request) {
     vigente_hasta: null,
     condiciones: null,
     confianza: 1,
-    estado: 'por_revisar',
+    estado: 'aprobado',
   });
   if (priceError) {
     console.error('No se pudo guardar el precio manual:', priceError.message);
