@@ -10,6 +10,7 @@ export default function InstallationNavigation({ role, name }: { role: Installat
         <a href="/instalaciones/salidas"><span>↗</span>Órdenes de trabajo</a>
         <a href="/instalaciones/precios"><span>₲</span>Precios</a>
         <a href="/instalaciones/cotizaciones"><span>Q</span>Cotizaciones</a>
+        <a href="/instalaciones/cotizaciones#historial"><span>▤</span>Historial de cotizaciones</a>
         {role === 'admin' && <>
           <div className="installation-nav-label">ADMINISTRACIÓN</div>
           <a href="/instalaciones/precios/revision"><span>✓</span>Revisión</a>
@@ -27,7 +28,7 @@ export default function InstallationNavigation({ role, name }: { role: Installat
       <form action="/auth/signout" method="post"><button className="installation-logout">Salir</button></form>
     </header>
     <nav className="installation-mobile-nav" aria-label="Navegación de Instalaciones">
-      <a href="/instalaciones">Resumen</a><a href="/instalaciones/salidas">Órdenes de trabajo</a><a href="/instalaciones/precios">Precios</a><a href="/instalaciones/cotizaciones">Cotizaciones</a>
+      <a href="/instalaciones">Resumen</a><a href="/instalaciones/salidas">Órdenes de trabajo</a><a href="/instalaciones/precios">Precios</a><a href="/instalaciones/cotizaciones">Cotizaciones</a><a href="/instalaciones/cotizaciones#historial">Historial</a>
       {role === 'admin' && <><a href="/instalaciones/precios/revision">Revisión</a><a href="/instalaciones/precios/documentos">Documentos</a><a href="/instalaciones/precios/proveedores">Proveedores</a></>}
     </nav>
   </>;

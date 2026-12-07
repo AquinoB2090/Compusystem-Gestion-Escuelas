@@ -27,6 +27,12 @@ export default function PricesCatalog({ role }: { role: 'admin' | 'ventas' }) {
   const [provider, setProvider] = useState('');
   const [promotionsOnly, setPromotionsOnly] = useState(false);
   const [selected, setSelected] = useState<PriceRow | null>(null);
+  const [editing, setEditing] = useState<PriceRow | null>(null);
+  const [editDescription, setEditDescription] = useState('');
+  const [editProvider, setEditProvider] = useState('');
+  const [editBusy, setEditBusy] = useState(false);
+  const [editLoaded, setEditLoaded] = useState(false);
+  const [editError, setEditError] = useState('');
   const [history, setHistory] = useState<HistoryRow[]>([]);
   const [documents, setDocuments] = useState<Record<number, string>>({});
   const [loading, setLoading] = useState(true);
@@ -146,6 +152,36 @@ export default function PricesCatalog({ role }: { role: 'admin' | 'ventas' }) {
     setHistoryLoading(false);
   }
 
+  async function openEditor(row: PriceRow) {
+    setEditing(row); setEditError(''); setEditDescription(''); setEditProvider(''); setEditLoaded(false);
+    const [product, price] = await Promise.all([
+      supabase.from('productos').select('descripcion').eq('id', row.producto_id).maybeSingle(),
+      supabase.from('precios').select('proveedor_id').eq('id', row.precio_id).maybeSingle(),
+    ]);
+    if (product.error || price.error) { setEditError('No se pudieron cargar los datos del producto.'); return; }
+    setEditDescription(product.data?.descripcion || '');
+    setEditProvider(price.data?.proveedor_id ? String(price.data.proveedor_id) : '');
+    setEditLoaded(true);
+  }
+
+  async function saveProductEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editing) return;
+    const form = new FormData(event.currentTarget);
+    setEditBusy(true); setEditError('');
+    let response: Response;
+    try {
+      response = await fetch('/api/instalaciones/precios', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        precio_id: editing.precio_id, categoria: form.get('categoria'), marca: form.get('marca'), modelo: form.get('modelo'), nombre: form.get('nombre'),
+        descripcion: form.get('descripcion'), costo_compra: form.get('costo_compra'), moneda: form.get('moneda'), proveedor_id: form.get('proveedor_id'),
+      }) });
+    } catch { setEditBusy(false); setEditError('No se pudo conectar con el servidor.'); return; }
+    const result = await response.json().catch(() => ({}));
+    setEditBusy(false);
+    if (!response.ok) { setEditError(result.error || 'No se pudo actualizar el producto.'); return; }
+    setEditing(null); setQuoteNotice('Producto actualizado correctamente.'); await load();
+  }
+
   return <div className="installation-page">
     <div className="installation-page-heading"><div><span className="installation-eyebrow">CATÁLOGO</span><h1>Precios</h1><p>Consulta precios vigentes, compara opciones y arma tu cotización sin necesidad del bot.</p></div><a className="installation-primary-link price-draft-link" href="/instalaciones/cotizaciones">Ver borrador{quoteItems.length ? ` (${quoteItems.length})` : ''} <span>→</span></a></div>
     {role === 'admin' && <div className="price-manual-trigger"><button className="installation-primary-link" type="button" onClick={() => { setManualOpen((open) => !open); setManualError(''); }}>Agregar producto manualmente <span>＋</span></button></div>}
@@ -188,6 +224,7 @@ export default function PricesCatalog({ role }: { role: 'admin' | 'ventas' }) {
           <button className={`price-card-quote ${inDraft ? 'price-card-quote-added' : ''}`} type="button" disabled={!row.precio_configurado || inDraft} onClick={() => addToQuote(row)}>
             {!row.precio_configurado ? 'Margen pendiente' : inDraft ? '✓ En cotización' : '＋ Añadir a cotización'}
           </button>
+          {role === 'admin' && <button className="price-card-edit" type="button" onClick={() => void openEditor(row)}>Editar producto</button>}
         </div>;
       })}
     </div>}
@@ -196,5 +233,6 @@ export default function PricesCatalog({ role }: { role: 'admin' | 'ventas' }) {
       <button className="price-modal-close" aria-label="Cerrar" onClick={() => setSelected(null)}>×</button><span className="installation-eyebrow">HISTORIAL DEL PRODUCTO</span><h2 id="price-modal-title">{[selected.marca, selected.modelo].filter(Boolean).join(' ') || selected.nombre}</h2><p className="price-modal-subtitle">{selected.nombre} · {selected.categoria}</p>
       {historyLoading ? <div className="price-empty">Cargando historial…</div> : <div className="price-history-list">{history.map((item) => <article className="price-history-row" key={item.precio_id}><div>{item.precio !== null ? <b>{currency(item.precio, item.moneda)}</b> : <b>Margen pendiente</b>}{item.costo_compra !== null && <span>Costo de compra: {currency(item.costo_compra, item.moneda)}</span>}<span>{item.tipo === 'promocion' ? 'Promoción' : 'Precio de lista'}{item.incluye_iva !== null ? ` · ${item.incluye_iva ? 'Incluye IVA' : 'Más IVA'}` : ''}</span><small>{item.proveedor || 'Proveedor sin especificar'}</small><small>Vigente desde {date(item.vigente_desde)}{item.vigente_hasta ? ` hasta ${date(item.vigente_hasta)}` : ''}</small>{item.condiciones && <small>{item.condiciones}</small>}</div>{role === 'admin' && item.documento_id && documents[item.documento_id] && <a className="installation-primary-link" href={documents[item.documento_id]} target="_blank" rel="noreferrer">Ver documento original</a>}</article>)}{!history.length && <div className="price-empty">No hay historial disponible.</div>}</div>}
     </section></div>}
+    {editing && <div className="price-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditing(null); }}><section className="price-modal price-edit-modal" role="dialog" aria-modal="true" aria-labelledby="price-edit-title"><button className="price-modal-close" type="button" aria-label="Cerrar" onClick={() => setEditing(null)}>×</button><span className="installation-eyebrow">EDICIÓN DEL CATÁLOGO</span><h2 id="price-edit-title">Editar producto</h2><p className="price-modal-subtitle">Actualiza los datos del producto y su costo de compra.</p>{editError && <div className="installation-alert" role="alert">{editError}</div>}{!editLoaded ? <div className="price-empty">Cargando datos del producto…</div> : <form className="price-edit-form" onSubmit={saveProductEdit}><label>Categoría<select name="categoria" defaultValue={editing.categoria} required>{categories.map((item) => <option key={item.id} value={item.nombre}>{item.nombre}</option>)}</select></label><label>Nombre<input name="nombre" defaultValue={editing.nombre} maxLength={180} required /></label><label>Marca<input name="marca" defaultValue={editing.marca || ''} maxLength={100} /></label><label>Modelo<input name="modelo" defaultValue={editing.modelo || ''} maxLength={120} /></label><label className="price-edit-wide">Descripción<textarea name="descripcion" value={editDescription} onChange={(event) => setEditDescription(event.target.value)} maxLength={1000} rows={3} /></label><label>Proveedor<select name="proveedor_id" value={editProvider} onChange={(event) => setEditProvider(event.target.value)}><option value="">Sin proveedor</option>{providers.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select></label><label>Costo de compra<input name="costo_compra" type="number" min="0" max="10000000" step="0.01" defaultValue={editing.costo_compra ?? editing.precio} required /></label><label>Moneda<select name="moneda" defaultValue={editing.moneda}><option value="GTQ">GTQ · Quetzales</option><option value="USD">USD · Dólares</option></select></label><div className="price-edit-actions"><button type="button" className="review-secondary" onClick={() => setEditing(null)}>Cancelar</button><button type="submit" className="review-approve" disabled={editBusy}>{editBusy ? 'Guardando…' : 'Guardar cambios'}</button></div></form>}</section></div>}
   </div>;
 }

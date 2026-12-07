@@ -67,6 +67,17 @@
 .quote-margin-field{display:grid;grid-template-columns:minmax(130px,1fr) minmax(90px,130px);align-items:center;gap:8px;margin:0 0 14px;padding:11px;border:1px solid var(--install-line);border-radius:8px;color:var(--install-ink);font-size:10px;font-weight:700}.quote-margin-field input{height:34px;padding:0 8px;border:1px solid var(--install-line);border-radius:6px;color:var(--install-ink);font:inherit}.quote-margin-field small{grid-column:1/-1;color:var(--install-muted);font-size:9px;font-weight:400}.quote-download-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}.quote-download-actions .quote-download-button{margin-top:0}.quote-download-pdf{border:1px solid var(--install-accent);background:var(--install-surface);color:var(--install-accent)}.quote-download-pdf:hover{background:var(--install-accent-soft)}@media(max-width:500px){.quote-download-actions{grid-template-columns:1fr}}
 .quote-margin-field{display:none}.quote-item-margin{display:flex;align-items:center;gap:6px;color:var(--install-muted);font-size:8px}.quote-item-margin input{width:72px;height:27px;padding:0 5px;border:1px solid var(--install-line);border-radius:5px;color:var(--install-ink);font:inherit;font-size:9px}
 .quote-purchase-price{color:var(--install-muted);font-size:9px}
+.price-card-edit{width:100%;min-height:35px;border:0;border-top:1px solid var(--install-line);background:var(--install-surface);color:var(--install-ink);font:inherit;font-size:10px;font-weight:700;text-align:left;padding:0 12px;cursor:pointer}
+.price-card-edit:hover{background:var(--install-bg);color:var(--install-accent-deep)}
+.price-edit-modal{width:min(720px,100%)}
+.price-edit-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}
+.price-edit-form label{display:grid;gap:6px;color:var(--install-ink);font-size:11px;font-weight:700}
+.price-edit-form input,.price-edit-form select,.price-edit-form textarea{width:100%;min-width:0;min-height:39px;padding:8px 10px;border:1px solid var(--install-line);border-radius:8px;background:var(--install-surface);color:var(--install-ink);font:inherit;font-size:12px}
+.price-edit-form textarea{resize:vertical;line-height:1.5}
+.price-edit-wide,.price-edit-actions{grid-column:1/-1}
+.price-edit-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:5px}
+.price-edit-actions button{min-height:38px}
+@media(max-width:500px){.price-edit-form{grid-template-columns:1fr}.price-edit-wide,.price-edit-actions{grid-column:auto}.price-edit-actions{flex-direction:column-reverse}.price-edit-actions button{width:100%}}
 .quote-draft-card{padding:22px;border-color:#e6e9ed;box-shadow:0 14px 38px #20241c0b}
 .quote-draft-heading{align-items:center;padding-bottom:17px}
 .quote-draft-heading h2{font-size:19px;letter-spacing:-.35px}
