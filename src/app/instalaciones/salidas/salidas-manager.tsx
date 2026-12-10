@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/client';
 export type InstallationOuting = {
   id: number;
   lugar: string;
+  nombre_cliente: string;
   fecha_inicio: string;
   fecha_fin: string | null;
   trabajo_realizado: string | null;
@@ -14,13 +15,13 @@ export type InstallationOuting = {
   factura: boolean;
   descuento_factura: number | null;
   ganancia: number | null;
-  estado: 'activa' | 'finalizada';
+  estado: 'activa' | 'pendiente_cobro' | 'finalizada';
   creado_en: string;
   creado_por: string;
   cotizacion_id?: number | null;
 };
 
-const outingColumns = 'id,lugar,fecha_inicio,fecha_fin,trabajo_realizado,cobrado,invertido,factura,descuento_factura,ganancia,estado,creado_en,creado_por,cotizacion_id';
+const outingColumns = 'id,nombre_cliente,lugar,fecha_inicio,fecha_fin,trabajo_realizado,cobrado,invertido,factura,descuento_factura,ganancia,estado,creado_en,creado_por,cotizacion_id';
 const money = (amount: number) => `Q ${Number(amount || 0).toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const daysBetween = (start: string, end: string) => Math.max(1, Math.ceil((Date.parse(end) - Date.parse(start)) / 86400000));
 const dateTimeLabel = (value: string) => new Intl.DateTimeFormat('es-GT', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
@@ -30,12 +31,20 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
   const [outings, setOutings] = useState(initialOutings);
   const [busy, setBusy] = useState<number | 'start' | false>(false);
   const [finishingId, setFinishingId] = useState<number | null>(null);
+  const [endingAs, setEndingAs] = useState<'pendiente_cobro' | 'finalizada'>('pendiente_cobro');
+  const [collectingId, setCollectingId] = useState<number | null>(null);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [search, setSearch] = useState('');
+  const [view, setView] = useState<'active' | 'pending' | 'completed'>('active');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [quotes, setQuotes] = useState<SavedQuote[]>([]);
+  useEffect(() => { if (new URLSearchParams(window.location.search).get('estado') === 'pendiente') setView('pending'); }, []);
   useEffect(() => { void createClient().from('instalaciones_cotizaciones').select('id,numero,cliente,total,moneda,articulos').order('creado_en', { ascending: false }).then(({ data }) => setQuotes((data || []) as SavedQuote[])); }, []);
   const completed = useMemo(() => outings.filter(outing => outing.estado === 'finalizada'), [outings]);
   const active = useMemo(() => outings.filter(outing => outing.estado === 'activa'), [outings]);
+  const pending = useMemo(() => outings.filter(outing => outing.estado === 'pendiente_cobro'), [outings]);
+  const matches = (outing: InstallationOuting) => `${outing.nombre_cliente || ''} ${outing.lugar} ${outing.trabajo_realizado || ''}`.toLocaleLowerCase('es-GT').includes(search.trim().toLocaleLowerCase('es-GT'));
   const totals = useMemo(() => completed.reduce((sum, outing) => ({
     cobrado: sum.cobrado + Number(outing.cobrado || 0),
     invertido: sum.invertido + Number(outing.invertido || 0),
@@ -57,6 +66,7 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) { setError('Tu sesión venció. Inicia sesión de nuevo.'); setBusy(false); return; }
     const { data, error: saveError } = await supabase.from('instalaciones_salidas').insert({
+      nombre_cliente: String(form.get('nombre_cliente') || '').trim(),
       lugar: String(form.get('lugar') || '').trim(),
       estado: 'activa',
       creado_por: user.id,
@@ -73,10 +83,10 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
     const form = new FormData(formElement);
     const hasInvoice = form.get('factura') === 'on';
     const payload = {
-      estado: 'finalizada' as const,
+      estado: form.get('estado_trabajo') === 'pendiente_cobro' ? 'pendiente_cobro' as const : 'finalizada' as const,
       fecha_fin: new Date().toISOString(),
       trabajo_realizado: String(form.get('trabajo_realizado') || '').trim(),
-      cobrado: Number(form.get('cobrado')),
+      cobrado: Number(form.get('cobrado') || 0),
       invertido: Number(form.get('invertido')),
       factura: hasInvoice,
     };
@@ -86,6 +96,26 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
     if (finishError) { setError('No se pudo finalizar esta instalación. Verifica tu acceso e intenta de nuevo.'); setBusy(false); return; }
     setOutings(current => current.map(item => item.id === outing.id ? data as InstallationOuting : item));
     setFinishingId(null); setNotice(`Instalación de ${outing.lugar} finalizada.`); setBusy(false);
+  }
+
+  async function editOuting(event: FormEvent<HTMLFormElement>, outing: InstallationOuting) {
+    event.preventDefault(); const form = new FormData(event.currentTarget);
+    const { data, error: saveError } = await createClient().from('instalaciones_salidas').update({ nombre_cliente: String(form.get('nombre_cliente') || '').trim(), lugar: String(form.get('lugar') || '').trim() }).eq('id', outing.id).select(outingColumns).single();
+    if (saveError) { setError('No se pudo actualizar nombre y ubicación.'); return; }
+    setOutings(current => current.map(item => item.id === outing.id ? data as InstallationOuting : item)); setEditingId(null); setNotice('Orden de trabajo actualizada.');
+  }
+
+  async function collectPayment(event: FormEvent<HTMLFormElement>, outing: InstallationOuting) {
+    event.preventDefault(); const form = new FormData(event.currentTarget);
+    const { data, error: saveError } = await createClient().from('instalaciones_salidas').update({ estado: 'finalizada', cobrado: Number(form.get('cobrado')), factura: form.get('factura') === 'on' }).eq('id', outing.id).eq('estado', 'pendiente_cobro').select(outingColumns).single();
+    if (saveError) { setError('No se pudo registrar el cobro.'); return; }
+    setOutings(current => current.map(item => item.id === outing.id ? data as InstallationOuting : item)); setCollectingId(null); setNotice('Cobro registrado; orden finalizada.');
+  }
+
+  function editFields(outing: InstallationOuting) {
+    return editingId === outing.id
+      ? <form className="outing-form outing-edit-form" onSubmit={event => editOuting(event, outing)}><label>Nombre<input name="nombre_cliente" defaultValue={outing.nombre_cliente || outing.lugar} required /></label><label>Ubicación<input name="lugar" defaultValue={outing.lugar} required /></label><div className="outing-form-actions"><button type="button" className="outing-cancel-button" onClick={() => setEditingId(null)}>Cancelar</button><button className="installation-primary-link">Guardar</button></div></form>
+      : <button className="outing-edit-button" type="button" onClick={() => setEditingId(outing.id)}>Editar nombre y ubicación</button>;
   }
 
   return <>
@@ -99,38 +129,50 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
     <section className="outing-panel">
       <div className="outing-panel-heading"><div><span className="installation-eyebrow">NUEVA INSTALACIÓN</span><h2>Iniciar orden de trabajo</h2><p>Guarda el lugar al comenzar. Agrega el trabajo, cobro e inversión al finalizar.</p></div></div>
       <form className="outing-form outing-start-form" onSubmit={startOuting}>
-        <label>Lugar<input name="lugar" required maxLength={180} placeholder="Cliente, municipio o dirección" /></label>
+        <label>Nombre del cliente<input name="nombre_cliente" required maxLength={180} placeholder="Nombre de la persona o empresa" /></label>
+        <label>Ubicación<input name="lugar" required maxLength={180} placeholder="Dirección o lugar del trabajo" /></label>
         <label>Cotización realizada <span>Opcional</span><select name="cotizacion_id" defaultValue=""><option value="">Sin cotización</option>{quotes.map((quote) => <option key={quote.id} value={quote.id}>{quote.numero} · {quote.cliente || 'Sin cliente'} · {money(quote.total)}</option>)}</select></label>
         <div className="outing-form-actions"><button className="installation-primary-link" type="submit" disabled={busy !== false}>{busy === 'start' ? 'Iniciando…' : 'Iniciar orden de trabajo'} <span>→</span></button></div>
       </form>
     </section>
 
+    <label className="outing-search">Buscar órdenes<input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Nombre, ubicación o trabajo realizado" /></label>
+
     {error && <div className="outing-form-message outing-form-error" role="alert">{error}</div>}
     {notice && <div className="outing-form-message outing-form-success" role="status">{notice}</div>}
 
-    <section className="outing-history">
+    <nav className="outing-state-tabs" aria-label="Estado de órdenes de trabajo"><button type="button" className={view === 'active' ? 'selected' : ''} onClick={() => setView('active')}>En curso <b>{active.length}</b></button><button type="button" className={view === 'pending' ? 'selected' : ''} onClick={() => setView('pending')}>Pendiente de cobro <b>{pending.length}</b></button><button type="button" className={view === 'completed' ? 'selected' : ''} onClick={() => setView('completed')}>Terminadas <b>{completed.length}</b></button></nav>
+    {view === 'active' && <section className="outing-history">
       <div className="outing-history-heading"><div><span className="installation-eyebrow">EN PROCESO</span><h2>Instalaciones activas</h2></div><span>{active.length} {active.length === 1 ? 'activa' : 'activas'}</span></div>
-      {!active.length ? <div className="price-empty"><b>No hay instalaciones activas</b><span>Al iniciar una salida, aparecerá aquí hasta que la finalices.</span></div> : <div className="outing-list">{active.map(outing => <article className="outing-card outing-card-active" key={outing.id}>
-        <div className="outing-card-heading"><div><span className="outing-place-icon">↗</span><div><h3>{outing.lugar}</h3><small>Iniciada {dateTimeLabel(outing.fecha_inicio)}</small></div></div><span className="outing-active-badge"><i />En curso</span></div>
+      {!active.filter(matches).length ? <div className="price-empty"><b>{active.length ? 'No hay órdenes activas que coincidan' : 'No hay instalaciones activas'}</b><span>Al iniciar una orden, aparecerá aquí hasta que la finalices.</span></div> : <div className="outing-list">{active.filter(matches).map(outing => <article className="outing-card outing-card-active" key={outing.id}>
+        <div className="outing-card-heading"><div><span className="outing-place-icon">↗</span><div><h3>{outing.nombre_cliente || outing.lugar}</h3><small>{outing.lugar} · Iniciada {dateTimeLabel(outing.fecha_inicio)}</small></div></div><span className="outing-active-badge"><i />En curso</span></div>
         {quoteBreakdown(outing)}
+        {editFields(outing)}
         {finishingId === outing.id ? <form className="outing-form outing-finish-form" onSubmit={event => finishOuting(event, outing)}>
           <label className="outing-wide">Trabajo realizado<textarea name="trabajo_realizado" required maxLength={4000} rows={3} placeholder="Describe la instalación o el trabajo realizado" /></label>
-          <label>Cuánto se cobró (Q)<input name="cobrado" type="number" min="0" step="0.01" required placeholder="0.00" /></label>
+          <label>Cuánto se cobró (Q)<input name="cobrado" type="number" min="0" step="0.01" required={endingAs === 'finalizada'} placeholder={endingAs === 'pendiente_cobro' ? 'Vacío si aún no han pagado' : '0.00'} /></label>
           <label>Cuánto se invirtió (Q)<input name="invertido" type="number" min="0" step="0.01" required placeholder="0.00" /></label>
+          <label>Estado al terminar<select name="estado_trabajo" value={endingAs} onChange={(event) => setEndingAs(event.target.value as 'pendiente_cobro' | 'finalizada')}><option value="pendiente_cobro">Trabajo terminado · cobro pendiente</option><option value="finalizada">Trabajo y cobro realizados</option></select></label>
           <label className="outing-invoice-toggle"><input name="factura" type="checkbox" /> Se entregó factura (descontar 5% del cobro)</label>
           <div className="outing-form-actions"><button className="outing-cancel-button" type="button" onClick={() => setFinishingId(null)}>Cancelar</button><button className="installation-primary-link" type="submit" disabled={busy === outing.id}>{busy === outing.id ? 'Finalizando…' : 'Finalizar instalación'} <span>✓</span></button></div>
-        </form> : <div className="outing-active-actions"><span>Al finalizar, registra el trabajo, el cobro, la inversión y la factura.</span><button className="installation-primary-link" type="button" onClick={() => { setError(''); setFinishingId(outing.id); }}>Finalizar salida <span>→</span></button></div>}
+        </form> : <div className="outing-active-actions"><span>Al finalizar, registra el trabajo, el cobro, la inversión y la factura.</span><button className="installation-primary-link" type="button" onClick={() => { setError(''); setEndingAs('pendiente_cobro'); setFinishingId(outing.id); }}>Finalizar salida <span>→</span></button></div>}
       </article>)}</div>}
-    </section>
+    </section>}
 
-    <section className="outing-history">
-      <div className="outing-history-heading"><div><span className="installation-eyebrow">HISTORIAL</span><h2>Instalaciones finalizadas</h2></div><span>{completed.length} {completed.length === 1 ? 'registro' : 'registros'}</span></div>
-      {!completed.length ? <div className="price-empty"><b>Aún no hay instalaciones finalizadas</b><span>El historial aparecerá aquí al cerrar una salida.</span></div> : <div className="outing-list">{completed.map(outing => <article className="outing-card" key={outing.id}>
-        <div className="outing-card-heading"><div><span className="outing-place-icon">↗</span><div><h3>{outing.lugar}</h3><small>{dateTimeLabel(outing.fecha_inicio)} – {outing.fecha_fin ? dateTimeLabel(outing.fecha_fin) : '—'}</small></div></div><b className={`outing-profit ${Number(outing.ganancia) < 0 ? 'outing-loss' : ''}`}>{money(Number(outing.ganancia))}<small>ganancia neta</small></b></div>
+    {view === 'pending' && <section className="outing-history">
+      <div className="outing-history-heading"><div><span className="installation-eyebrow">PENDIENTE DE COBRO</span><h2>Trabajo terminado · pago pendiente</h2></div><span>{pending.filter(matches).length}</span></div>
+      {!pending.filter(matches).length ? <div className="price-empty"><b>No hay cobros pendientes</b><span>Los trabajos terminados sin cobrar aparecerán aquí.</span></div> : <div className="outing-list">{pending.filter(matches).map(outing => <article className="outing-card" key={outing.id}><div className="outing-card-heading"><div><span className="outing-place-icon">Q</span><div><h3>{outing.nombre_cliente || outing.lugar}</h3><small>{outing.lugar} · Trabajo terminado {outing.fecha_fin ? dateTimeLabel(outing.fecha_fin) : ''}</small></div></div><span className="outing-active-badge">Pendiente de cobro</span></div>{editFields(outing)}<p className="outing-work">{outing.trabajo_realizado}</p>{quoteBreakdown(outing)}{collectingId === outing.id ? <form className="outing-form outing-finish-form" onSubmit={event => collectPayment(event, outing)}><label>Pago recibido (Q)<input name="cobrado" type="number" min="0" step="0.01" required autoFocus /></label><label className="outing-invoice-toggle"><input name="factura" type="checkbox" defaultChecked={outing.factura} /> Se entregó factura (descontar 5%)</label><div className="outing-form-actions"><button className="outing-cancel-button" type="button" onClick={() => setCollectingId(null)}>Cancelar</button><button className="installation-primary-link">Registrar cobro y finalizar</button></div></form> : <div className="outing-active-actions"><span>Inversión registrada: {money(Number(outing.invertido))}</span><button className="installation-primary-link" type="button" onClick={() => setCollectingId(outing.id)}>Registrar cobro</button></div>}</article>)}</div>}
+    </section>}
+
+    {view === 'completed' && <section className="outing-history">
+      <div className="outing-history-heading"><div><span className="installation-eyebrow">HISTORIAL</span><h2>Instalaciones finalizadas</h2></div><span>{completed.filter(matches).length} {completed.length === 1 ? 'registro' : 'registros'}</span></div>
+      {!completed.filter(matches).length ? <div className="price-empty"><b>{completed.length ? 'No hay órdenes que coincidan' : 'Aún no hay instalaciones finalizadas'}</b><span>Las órdenes cobradas aparecerán aquí.</span></div> : <div className="outing-list">{completed.filter(matches).map(outing => <article className="outing-card" key={outing.id}>
+        <div className="outing-card-heading"><div><span className="outing-place-icon">↗</span><div><h3>{outing.nombre_cliente || outing.lugar}</h3><small>{outing.lugar} · {dateTimeLabel(outing.fecha_inicio)} – {outing.fecha_fin ? dateTimeLabel(outing.fecha_fin) : '—'}</small></div></div><b className={`outing-profit ${Number(outing.ganancia) < 0 ? 'outing-loss' : ''}`}>{money(Number(outing.ganancia))}<small>ganancia neta</small></b></div>
         <p className="outing-work">{outing.trabajo_realizado}</p>
+        {editFields(outing)}
         {quoteBreakdown(outing)}
         <div className="outing-card-metrics"><span><small>Duración</small><b>{outing.fecha_fin ? `${daysBetween(outing.fecha_inicio, outing.fecha_fin)} ${daysBetween(outing.fecha_inicio, outing.fecha_fin) === 1 ? 'día' : 'días'}` : '—'}</b></span><span><small>Cobrado</small><b>{money(Number(outing.cobrado))}</b></span><span><small>Inversión</small><b>{money(Number(outing.invertido))}</b></span>{outing.factura && <span><small>Descuento factura (5%)</small><b>− {money(Number(outing.descuento_factura))}</b></span>}</div>
       </article>)}</div>}
-    </section>
+    </section>}
   </>;
 }
