@@ -31,6 +31,7 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
   const [outings, setOutings] = useState(initialOutings);
   const [busy, setBusy] = useState<number | 'start' | false>(false);
   const [finishingId, setFinishingId] = useState<number | null>(null);
+  const [endingAs, setEndingAs] = useState<'pendiente_cobro' | 'finalizada'>('pendiente_cobro');
   const [collectingId, setCollectingId] = useState<number | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [search, setSearch] = useState('');
@@ -146,12 +147,12 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
         {editFields(outing)}
         {finishingId === outing.id ? <form className="outing-form outing-finish-form" onSubmit={event => finishOuting(event, outing)}>
           <label className="outing-wide">Trabajo realizado<textarea name="trabajo_realizado" required maxLength={4000} rows={3} placeholder="Describe la instalación o el trabajo realizado" /></label>
-          <label>Cuánto se cobró (Q)<input name="cobrado" type="number" min="0" step="0.01" required placeholder="0.00" /></label>
+          <label>Cuánto se cobró (Q)<input name="cobrado" type="number" min="0" step="0.01" required={endingAs === 'finalizada'} placeholder={endingAs === 'pendiente_cobro' ? 'Vacío si aún no han pagado' : '0.00'} /></label>
           <label>Cuánto se invirtió (Q)<input name="invertido" type="number" min="0" step="0.01" required placeholder="0.00" /></label>
-          <label>Estado al terminar<select name="estado_trabajo" defaultValue="finalizada"><option value="pendiente_cobro">Trabajo terminado · cobro pendiente</option><option value="finalizada">Trabajo y cobro terminados</option></select></label>
+          <label>Estado al terminar<select name="estado_trabajo" value={endingAs} onChange={(event) => setEndingAs(event.target.value as 'pendiente_cobro' | 'finalizada')}><option value="pendiente_cobro">Trabajo terminado · cobro pendiente</option><option value="finalizada">Trabajo y cobro realizados</option></select></label>
           <label className="outing-invoice-toggle"><input name="factura" type="checkbox" /> Se entregó factura (descontar 5% del cobro)</label>
           <div className="outing-form-actions"><button className="outing-cancel-button" type="button" onClick={() => setFinishingId(null)}>Cancelar</button><button className="installation-primary-link" type="submit" disabled={busy === outing.id}>{busy === outing.id ? 'Finalizando…' : 'Finalizar instalación'} <span>✓</span></button></div>
-        </form> : <div className="outing-active-actions"><span>Al finalizar, registra el trabajo, el cobro, la inversión y la factura.</span><button className="installation-primary-link" type="button" onClick={() => { setError(''); setFinishingId(outing.id); }}>Finalizar salida <span>→</span></button></div>}
+        </form> : <div className="outing-active-actions"><span>Al finalizar, registra el trabajo, el cobro, la inversión y la factura.</span><button className="installation-primary-link" type="button" onClick={() => { setError(''); setEndingAs('pendiente_cobro'); setFinishingId(outing.id); }}>Finalizar salida <span>→</span></button></div>}
       </article>)}</div>}
     </section>
 
