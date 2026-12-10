@@ -35,9 +35,11 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
   const [collectingId, setCollectingId] = useState<number | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [search, setSearch] = useState('');
+  const [view, setView] = useState<'active' | 'pending' | 'completed'>('active');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [quotes, setQuotes] = useState<SavedQuote[]>([]);
+  useEffect(() => { if (new URLSearchParams(window.location.search).get('estado') === 'pendiente') setView('pending'); }, []);
   useEffect(() => { void createClient().from('instalaciones_cotizaciones').select('id,numero,cliente,total,moneda,articulos').order('creado_en', { ascending: false }).then(({ data }) => setQuotes((data || []) as SavedQuote[])); }, []);
   const completed = useMemo(() => outings.filter(outing => outing.estado === 'finalizada'), [outings]);
   const active = useMemo(() => outings.filter(outing => outing.estado === 'activa'), [outings]);
@@ -139,7 +141,8 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
     {error && <div className="outing-form-message outing-form-error" role="alert">{error}</div>}
     {notice && <div className="outing-form-message outing-form-success" role="status">{notice}</div>}
 
-    <section className="outing-history">
+    <nav className="outing-state-tabs" aria-label="Estado de órdenes de trabajo"><button type="button" className={view === 'active' ? 'selected' : ''} onClick={() => setView('active')}>En curso <b>{active.length}</b></button><button type="button" className={view === 'pending' ? 'selected' : ''} onClick={() => setView('pending')}>Pendiente de cobro <b>{pending.length}</b></button><button type="button" className={view === 'completed' ? 'selected' : ''} onClick={() => setView('completed')}>Terminadas <b>{completed.length}</b></button></nav>
+    {view === 'active' && <section className="outing-history">
       <div className="outing-history-heading"><div><span className="installation-eyebrow">EN PROCESO</span><h2>Instalaciones activas</h2></div><span>{active.length} {active.length === 1 ? 'activa' : 'activas'}</span></div>
       {!active.filter(matches).length ? <div className="price-empty"><b>{active.length ? 'No hay órdenes activas que coincidan' : 'No hay instalaciones activas'}</b><span>Al iniciar una orden, aparecerá aquí hasta que la finalices.</span></div> : <div className="outing-list">{active.filter(matches).map(outing => <article className="outing-card outing-card-active" key={outing.id}>
         <div className="outing-card-heading"><div><span className="outing-place-icon">↗</span><div><h3>{outing.nombre_cliente || outing.lugar}</h3><small>{outing.lugar} · Iniciada {dateTimeLabel(outing.fecha_inicio)}</small></div></div><span className="outing-active-badge"><i />En curso</span></div>
@@ -154,14 +157,14 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
           <div className="outing-form-actions"><button className="outing-cancel-button" type="button" onClick={() => setFinishingId(null)}>Cancelar</button><button className="installation-primary-link" type="submit" disabled={busy === outing.id}>{busy === outing.id ? 'Finalizando…' : 'Finalizar instalación'} <span>✓</span></button></div>
         </form> : <div className="outing-active-actions"><span>Al finalizar, registra el trabajo, el cobro, la inversión y la factura.</span><button className="installation-primary-link" type="button" onClick={() => { setError(''); setEndingAs('pendiente_cobro'); setFinishingId(outing.id); }}>Finalizar salida <span>→</span></button></div>}
       </article>)}</div>}
-    </section>
+    </section>}
 
-    <section className="outing-history">
+    {view === 'pending' && <section className="outing-history">
       <div className="outing-history-heading"><div><span className="installation-eyebrow">PENDIENTE DE COBRO</span><h2>Trabajo terminado · pago pendiente</h2></div><span>{pending.filter(matches).length}</span></div>
       {!pending.filter(matches).length ? <div className="price-empty"><b>No hay cobros pendientes</b><span>Los trabajos terminados sin cobrar aparecerán aquí.</span></div> : <div className="outing-list">{pending.filter(matches).map(outing => <article className="outing-card" key={outing.id}><div className="outing-card-heading"><div><span className="outing-place-icon">Q</span><div><h3>{outing.nombre_cliente || outing.lugar}</h3><small>{outing.lugar} · Trabajo terminado {outing.fecha_fin ? dateTimeLabel(outing.fecha_fin) : ''}</small></div></div><span className="outing-active-badge">Pendiente de cobro</span></div>{editFields(outing)}<p className="outing-work">{outing.trabajo_realizado}</p>{quoteBreakdown(outing)}{collectingId === outing.id ? <form className="outing-form outing-finish-form" onSubmit={event => collectPayment(event, outing)}><label>Pago recibido (Q)<input name="cobrado" type="number" min="0" step="0.01" required autoFocus /></label><label className="outing-invoice-toggle"><input name="factura" type="checkbox" defaultChecked={outing.factura} /> Se entregó factura (descontar 5%)</label><div className="outing-form-actions"><button className="outing-cancel-button" type="button" onClick={() => setCollectingId(null)}>Cancelar</button><button className="installation-primary-link">Registrar cobro y finalizar</button></div></form> : <div className="outing-active-actions"><span>Inversión registrada: {money(Number(outing.invertido))}</span><button className="installation-primary-link" type="button" onClick={() => setCollectingId(outing.id)}>Registrar cobro</button></div>}</article>)}</div>}
-    </section>
+    </section>}
 
-    <section className="outing-history">
+    {view === 'completed' && <section className="outing-history">
       <div className="outing-history-heading"><div><span className="installation-eyebrow">HISTORIAL</span><h2>Instalaciones finalizadas</h2></div><span>{completed.filter(matches).length} {completed.length === 1 ? 'registro' : 'registros'}</span></div>
       {!completed.filter(matches).length ? <div className="price-empty"><b>{completed.length ? 'No hay órdenes que coincidan' : 'Aún no hay instalaciones finalizadas'}</b><span>Las órdenes cobradas aparecerán aquí.</span></div> : <div className="outing-list">{completed.filter(matches).map(outing => <article className="outing-card" key={outing.id}>
         <div className="outing-card-heading"><div><span className="outing-place-icon">↗</span><div><h3>{outing.nombre_cliente || outing.lugar}</h3><small>{outing.lugar} · {dateTimeLabel(outing.fecha_inicio)} – {outing.fecha_fin ? dateTimeLabel(outing.fecha_fin) : '—'}</small></div></div><b className={`outing-profit ${Number(outing.ganancia) < 0 ? 'outing-loss' : ''}`}>{money(Number(outing.ganancia))}<small>ganancia neta</small></b></div>
@@ -170,6 +173,6 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
         {quoteBreakdown(outing)}
         <div className="outing-card-metrics"><span><small>Duración</small><b>{outing.fecha_fin ? `${daysBetween(outing.fecha_inicio, outing.fecha_fin)} ${daysBetween(outing.fecha_inicio, outing.fecha_fin) === 1 ? 'día' : 'días'}` : '—'}</b></span><span><small>Cobrado</small><b>{money(Number(outing.cobrado))}</b></span><span><small>Inversión</small><b>{money(Number(outing.invertido))}</b></span>{outing.factura && <span><small>Descuento factura (5%)</small><b>− {money(Number(outing.descuento_factura))}</b></span>}</div>
       </article>)}</div>}
-    </section>
+    </section>}
   </>;
 }
