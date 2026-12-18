@@ -38,7 +38,7 @@ const dateTimeLabel = (value: string) => new Intl.DateTimeFormat('es-GT', { date
 type SavedQuote = { id: number; numero: string; cliente: string; total: number; moneda: 'GTQ' | 'USD'; articulos: Array<{ descripcion: string; quantity: number; precio_final?: number; unit_price: number; line_total?: number }> };
 type EquipmentChoice = { id: number; codigo: string; cliente: string; alias: string; marca: string; modelo: string; ubicacion: string };
 
-export default function OutingsManager({ initialOutings }: { initialOutings: InstallationOuting[] }) {
+export default function OutingsManager({ initialOutings, role }: { initialOutings: InstallationOuting[]; role: 'admin' | 'ventas' }) {
   const [outings, setOutings] = useState(initialOutings);
   const [busy, setBusy] = useState<number | 'start' | false>(false);
   const [finishingId, setFinishingId] = useState<number | null>(null);
@@ -55,11 +55,19 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
   const [quotes, setQuotes] = useState<SavedQuote[]>([]);
   const [equipment, setEquipment] = useState<EquipmentChoice[]>([]);
   const [selectedEquipmentIds, setSelectedEquipmentIds] = useState<number[]>([]);
+  const [omittedEquipmentByOrder, setOmittedEquipmentByOrder] = useState<Record<number, number[]>>({});
   const [orderClient, setOrderClient] = useState('');
   useEffect(() => { if (new URLSearchParams(window.location.search).get('estado') === 'pendiente') setView('pending'); }, []);
   useEffect(() => { const id = Number(new URLSearchParams(window.location.search).get('orden')); const target = outings.find((outing) => outing.id === id); if (!target) return; setDetailId(id); setView(target.estado === 'finalizada' ? 'completed' : target.estado === 'pendiente_cobro' ? 'pending' : 'active'); }, [outings]);
   useEffect(() => { void createClient().from('instalaciones_cotizaciones').select('id,numero,cliente,total,moneda,articulos').order('creado_en', { ascending: false }).then(({ data }) => setQuotes((data || []) as SavedQuote[])); }, []);
   useEffect(() => { void createClient().from('instalaciones_equipos').select('id,codigo,cliente,alias,marca,modelo,ubicacion').eq('activo', true).order('codigo').then(({ data }) => setEquipment((data || []) as EquipmentChoice[])); }, []);
+  useEffect(() => {
+    void createClient().from('instalaciones_orden_equipos').select('orden_id,equipo_id').eq('estado', 'omitido').then(({ data }) => {
+      const grouped: Record<number, number[]> = {};
+      for (const row of data || []) grouped[row.orden_id] = [...(grouped[row.orden_id] || []), row.equipo_id];
+      setOmittedEquipmentByOrder(grouped);
+    });
+  }, [outings]);
   const completed = useMemo(() => outings.filter(outing => outing.estado === 'finalizada'), [outings]);
   const active = useMemo(() => outings.filter(outing => outing.estado === 'activa'), [outings]);
   const pending = useMemo(() => outings.filter(outing => outing.estado === 'pendiente_cobro'), [outings]);
@@ -92,7 +100,6 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
       nombre_cliente: String(form.get('nombre_cliente') || '').trim(),
       lugar: String(form.get('lugar') || '').trim(),
       descripcion_solicitud: String(form.get('descripcion_solicitud') || '').trim(),
-      tecnico: String(form.get('tecnico') || '').trim(),
       estado: 'activa',
       creado_por: user.id,
       cotizacion_id: form.get('cotizacion_id') ? Number(form.get('cotizacion_id')) : null,
@@ -138,7 +145,7 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
 
   async function editOuting(event: FormEvent<HTMLFormElement>, outing: InstallationOuting) {
     event.preventDefault(); const form = new FormData(event.currentTarget);
-    const { data, error: saveError } = await createClient().from('instalaciones_salidas').update({ nombre_cliente: String(form.get('nombre_cliente') || '').trim(), lugar: String(form.get('lugar') || '').trim(), descripcion_solicitud: String(form.get('descripcion_solicitud') || '').trim(), notas: String(form.get('notas') || '').trim(), tecnico: String(form.get('tecnico') || '').trim() }).eq('id', outing.id).select(outingColumns).single();
+    const { data, error: saveError } = await createClient().from('instalaciones_salidas').update({ nombre_cliente: String(form.get('nombre_cliente') || '').trim(), lugar: String(form.get('lugar') || '').trim(), descripcion_solicitud: String(form.get('descripcion_solicitud') || '').trim(), notas: String(form.get('notas') || '').trim() }).eq('id', outing.id).select(outingColumns).single();
     if (saveError) { setError('No se pudo actualizar nombre y ubicación.'); return; }
     setOutings(current => current.map(item => item.id === outing.id ? data as InstallationOuting : item)); setEditingId(null); setNotice('Orden de trabajo actualizada.');
   }
@@ -152,12 +159,12 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
 
   function editFields(outing: InstallationOuting) {
     return outing.estado === 'finalizada' ? null : editingId === outing.id
-      ? <form className="outing-form outing-edit-form" onSubmit={event => editOuting(event, outing)}><label>Nombre<input name="nombre_cliente" defaultValue={outing.nombre_cliente || outing.lugar} required /></label><label>Ubicación<input name="lugar" defaultValue={outing.lugar} required /></label><label className="outing-wide">Descripción solicitada<textarea name="descripcion_solicitud" defaultValue={outing.descripcion_solicitud} required maxLength={4000} rows={2} /></label><label>Técnico<input name="tecnico" defaultValue={outing.tecnico} maxLength={160} /></label><label className="outing-wide">Notas y observaciones<textarea name="notas" defaultValue={outing.notas} maxLength={4000} rows={2} /></label><div className="outing-form-actions"><button type="button" className="outing-cancel-button" onClick={() => setEditingId(null)}>Cancelar</button><button className="installation-primary-link">Guardar</button></div></form>
+      ? <form className="outing-form outing-edit-form" onSubmit={event => editOuting(event, outing)}><label>Nombre<input name="nombre_cliente" defaultValue={outing.nombre_cliente || outing.lugar} required /></label><label>Ubicación<input name="lugar" defaultValue={outing.lugar} required /></label><label className="outing-wide">Descripción solicitada<textarea name="descripcion_solicitud" defaultValue={outing.descripcion_solicitud} required maxLength={4000} rows={2} /></label><label className="outing-wide">Notas y observaciones<textarea name="notas" defaultValue={outing.notas} maxLength={4000} rows={2} /></label><div className="outing-form-actions"><button type="button" className="outing-cancel-button" onClick={() => setEditingId(null)}>Cancelar</button><button className="installation-primary-link">Guardar</button></div></form>
       : <button className="outing-edit-button" type="button" onClick={() => setEditingId(outing.id)}>Editar nombre y ubicación</button>;
   }
 
   function orderDetails(outing: InstallationOuting) {
-    return <><button type="button" className="outing-edit-button" onClick={() => setDetailId(detailId === outing.id ? null : outing.id)}>{detailId === outing.id ? 'Cerrar detalle' : 'Artículos, cotizaciones y PDF'}</button>{detailId === outing.id && <OrderDetails order={outing} />}</>;
+    return <><button type="button" className="outing-edit-button" onClick={() => setDetailId(detailId === outing.id ? null : outing.id)}>{detailId === outing.id ? 'Cerrar detalle' : 'Artículos, cotizaciones y PDF'}</button>{detailId === outing.id && <OrderDetails order={outing} role={role} />}</>;
   }
 
   return <>
@@ -174,8 +181,7 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
         <label>Nombre del cliente<input name="nombre_cliente" required maxLength={180} placeholder="Nombre de la persona o empresa" value={orderClient} onChange={(event) => { setOrderClient(event.target.value); setSelectedEquipmentIds([]); }} /></label>
         <label>Ubicación<input name="lugar" required maxLength={180} placeholder="Dirección o lugar del trabajo" /></label>
         <label className="outing-wide">Descripción de lo solicitado<textarea name="descripcion_solicitud" required maxLength={4000} rows={2} placeholder="Describe lo que pidió el cliente" /></label>
-        <label>Técnico asignado<input name="tecnico" maxLength={160} placeholder="Nombre del técnico" /></label>
-        {equipment.filter((item) => item.cliente.trim().toLocaleLowerCase('es-GT') === orderClient.trim().toLocaleLowerCase('es-GT')).length > 0 && <fieldset className="outing-wide outing-equipment-picker"><legend>Equipos activos del cliente</legend>{equipment.filter((item) => item.cliente.trim().toLocaleLowerCase('es-GT') === orderClient.trim().toLocaleLowerCase('es-GT')).map((item) => <label key={item.id}><input type="checkbox" checked={selectedEquipmentIds.includes(item.id)} onChange={(event) => setSelectedEquipmentIds((current) => event.target.checked ? [...current, item.id] : current.filter((id) => id !== item.id))} /><span><b>{item.codigo} · {item.alias || `${item.marca} ${item.modelo}`}</b><small>{item.ubicacion || 'Ubicación sin indicar'}</small></span></label>)}</fieldset>}
+        {equipment.filter((item) => item.cliente.trim().toLocaleLowerCase('es-GT') === orderClient.trim().toLocaleLowerCase('es-GT')).length > 0 && <fieldset className="outing-wide outing-equipment-picker"><legend>Equipos activos del cliente</legend>{equipment.filter((item) => item.cliente.trim().toLocaleLowerCase('es-GT') === orderClient.trim().toLocaleLowerCase('es-GT')).map((item) => { const lastOrder = outings.filter((outing) => outing.estado === 'finalizada' && outing.nombre_cliente.trim().toLocaleLowerCase('es-GT') === orderClient.trim().toLocaleLowerCase('es-GT')).sort((a,b) => b.fecha_inicio.localeCompare(a.fecha_inicio))[0]; const wasOmitted = lastOrder && omittedEquipmentByOrder[lastOrder.id]?.includes(item.id); return <label key={item.id}><input type="checkbox" checked={selectedEquipmentIds.includes(item.id)} onChange={(event) => setSelectedEquipmentIds((current) => event.target.checked ? [...current, item.id] : current.filter((id) => id !== item.id))} /><span><b>{item.codigo} · {item.alias || `${item.marca} ${item.modelo}`}</b><small className={wasOmitted ? 'equipment-omitted-note' : undefined}>{item.ubicacion || 'Ubicación sin indicar'}{wasOmitted ? ' · Omitido en la última orden finalizada' : ''}</small></span></label>; })}</fieldset>}
         <label>Cotización realizada <span>Opcional</span><select name="cotizacion_id" defaultValue=""><option value="">Sin cotización</option>{quotes.map((quote) => <option key={quote.id} value={quote.id}>{quote.numero} · {quote.cliente || 'Sin cliente'} · {money(quote.total)}</option>)}</select></label>
         <div className="outing-form-actions"><button className="installation-primary-link" type="submit" disabled={busy !== false}>{busy === 'start' ? 'Iniciando…' : 'Iniciar orden de trabajo'} <span>→</span></button></div>
       </form>

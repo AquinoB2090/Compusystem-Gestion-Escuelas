@@ -11,7 +11,8 @@ const money = (value: number, currency: 'GTQ' | 'USD') => new Intl.NumberFormat(
 
 export default function InstallationReports({ orders, items, services, devices, profiles }: { orders: Order[]; items: Item[]; services: Service[]; devices: Device[]; profiles: Profile[] }) {
   const [from, setFrom] = useState(''); const [to, setTo] = useState(''); const [orderFilter, setOrderFilter] = useState(''); const [technician, setTechnician] = useState(''); const [type, setType] = useState(''); const [discountUser, setDiscountUser] = useState('');
-  const matchingOrders = orders.filter((order) => (!from || order.fecha_inicio.slice(0,10) >= from) && (!to || order.fecha_inicio.slice(0,10) <= to) && (!orderFilter || `${order.numero} ${order.nombre_cliente}`.toLocaleLowerCase('es-GT').includes(orderFilter.trim().toLocaleLowerCase('es-GT'))) && (!technician || order.tecnico === technician));
+  const technicianList = [...new Set([...orders.map((order) => order.tecnico), ...services.map((service) => service.tecnico)].filter(Boolean))].sort();
+  const matchingOrders = orders.filter((order) => (!from || order.fecha_inicio.slice(0,10) >= from) && (!to || order.fecha_inicio.slice(0,10) <= to) && (!orderFilter || `${order.numero} ${order.nombre_cliente}`.toLocaleLowerCase('es-GT').includes(orderFilter.trim().toLocaleLowerCase('es-GT'))) && (!technician || order.tecnico.split(',').map((name) => name.trim()).includes(technician) || services.some((service) => service.orden_id === order.id && service.tecnico === technician)));
   const ids = new Set(matchingOrders.map((order) => order.id)); const byOrder = new Map(orders.map((order) => [order.id, order]));
   const absorbed = items.filter((item) => item.asumido_por === 'empresa' && ids.has(item.orden_id));
   const serviceRows = services.filter((row) => ids.has(row.orden_id) && (!type || row.tipo_servicio === type));
@@ -20,7 +21,6 @@ export default function InstallationReports({ orders, items, services, devices, 
   const discounts = matchingOrders.filter((order) => Number(order.descuento_valor) > 0 && (!discountUser || order.descuento_por === discountUser));
   const absorbedTotal = (currency: 'GTQ' | 'USD') => absorbed.filter((item) => item.moneda === currency).reduce((sum, item) => sum + Number(item.cantidad) * Number(item.costo_unitario), 0);
   const deviceById = new Map(devices.map((device) => [device.id, device]));
-  const technicianList = [...new Set(orders.map((order) => order.tecnico).filter(Boolean))].sort();
   const maintenanceState = (device: Device) => {
     if (!device.proximo_mantenimiento) return device.ultimo_mantenimiento ? 'Sin fecha recomendada' : 'Sin historial';
     return device.proximo_mantenimiento < new Date().toISOString().slice(0, 10) ? 'Vencido' : device.proximo_mantenimiento < new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10) ? 'Próximo' : 'Al día';
