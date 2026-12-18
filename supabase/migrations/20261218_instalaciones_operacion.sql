@@ -22,6 +22,7 @@ alter table public.instalaciones_salidas
   add column if not exists actualizado_por uuid references auth.users(id);
 
 -- Give existing documents stable sequential identifiers, then continue after the last one.
+update public.instalaciones_cotizaciones set numero = '__migration__' || id::text;
 with numbered as (
   select id, row_number() over (order by id) as n
   from public.instalaciones_cotizaciones
@@ -187,6 +188,15 @@ begin
 end;
 $$;
 
+create or replace function public.instalaciones_marcar_actualizacion()
+returns trigger language plpgsql as $$
+begin
+  new.actualizado_en := now();
+  new.actualizado_por := auth.uid();
+  return new;
+end;
+$$;
+
 drop trigger if exists instalaciones_salidas_proteccion on public.instalaciones_salidas;
 create trigger instalaciones_salidas_proteccion before update on public.instalaciones_salidas for each row execute function public.instalaciones_proteger_orden_finalizada();
 drop trigger if exists instalaciones_salidas_auditoria on public.instalaciones_salidas;
@@ -197,10 +207,16 @@ drop trigger if exists instalaciones_cotizaciones_auditoria on public.instalacio
 create trigger instalaciones_cotizaciones_auditoria after insert or update or delete on public.instalaciones_cotizaciones for each row execute function public.instalaciones_auditar_cambio();
 drop trigger if exists instalaciones_equipos_auditoria on public.instalaciones_equipos;
 create trigger instalaciones_equipos_auditoria after insert or update or delete on public.instalaciones_equipos for each row execute function public.instalaciones_auditar_cambio();
+drop trigger if exists instalaciones_equipos_actualizacion on public.instalaciones_equipos;
+create trigger instalaciones_equipos_actualizacion before update on public.instalaciones_equipos for each row execute function public.instalaciones_marcar_actualizacion();
 drop trigger if exists instalaciones_orden_equipos_auditoria on public.instalaciones_orden_equipos;
 create trigger instalaciones_orden_equipos_auditoria after insert or update or delete on public.instalaciones_orden_equipos for each row execute function public.instalaciones_auditar_cambio();
+drop trigger if exists instalaciones_orden_equipos_actualizacion on public.instalaciones_orden_equipos;
+create trigger instalaciones_orden_equipos_actualizacion before update on public.instalaciones_orden_equipos for each row execute function public.instalaciones_marcar_actualizacion();
 drop trigger if exists instalaciones_orden_items_auditoria on public.instalaciones_orden_items;
 create trigger instalaciones_orden_items_auditoria after insert or update or delete on public.instalaciones_orden_items for each row execute function public.instalaciones_auditar_cambio();
+drop trigger if exists instalaciones_orden_items_actualizacion on public.instalaciones_orden_items;
+create trigger instalaciones_orden_items_actualizacion before update on public.instalaciones_orden_items for each row execute function public.instalaciones_marcar_actualizacion();
 drop trigger if exists instalaciones_orden_equipos_proteccion on public.instalaciones_orden_equipos;
 create trigger instalaciones_orden_equipos_proteccion before insert or update or delete on public.instalaciones_orden_equipos for each row execute function public.instalaciones_proteger_detalle_orden();
 drop trigger if exists instalaciones_orden_items_proteccion on public.instalaciones_orden_items;

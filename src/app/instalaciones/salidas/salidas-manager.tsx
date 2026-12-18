@@ -30,6 +30,7 @@ const money = (amount: number) => `Q ${Number(amount || 0).toLocaleString('es-GT
 const daysBetween = (start: string, end: string) => Math.max(1, Math.ceil((Date.parse(end) - Date.parse(start)) / 86400000));
 const dateTimeLabel = (value: string) => new Intl.DateTimeFormat('es-GT', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 type SavedQuote = { id: number; numero: string; cliente: string; total: number; moneda: 'GTQ' | 'USD'; articulos: Array<{ descripcion: string; quantity: number; precio_final?: number; unit_price: number; line_total?: number }> };
+type EquipmentChoice = { id: number; codigo: string; cliente: string; alias: string; marca: string; modelo: string; ubicacion: string };
 
 export default function OutingsManager({ initialOutings }: { initialOutings: InstallationOuting[] }) {
   const [outings, setOutings] = useState(initialOutings);
@@ -45,8 +46,12 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [quotes, setQuotes] = useState<SavedQuote[]>([]);
+  const [equipment, setEquipment] = useState<EquipmentChoice[]>([]);
+  const [selectedEquipmentIds, setSelectedEquipmentIds] = useState<number[]>([]);
+  const [orderClient, setOrderClient] = useState('');
   useEffect(() => { if (new URLSearchParams(window.location.search).get('estado') === 'pendiente') setView('pending'); }, []);
   useEffect(() => { void createClient().from('instalaciones_cotizaciones').select('id,numero,cliente,total,moneda,articulos').order('creado_en', { ascending: false }).then(({ data }) => setQuotes((data || []) as SavedQuote[])); }, []);
+  useEffect(() => { void createClient().from('instalaciones_equipos').select('id,codigo,cliente,alias,marca,modelo,ubicacion').eq('activo', true).order('codigo').then(({ data }) => setEquipment((data || []) as EquipmentChoice[])); }, []);
   const completed = useMemo(() => outings.filter(outing => outing.estado === 'finalizada'), [outings]);
   const active = useMemo(() => outings.filter(outing => outing.estado === 'activa'), [outings]);
   const pending = useMemo(() => outings.filter(outing => outing.estado === 'pendiente_cobro'), [outings]);
@@ -85,8 +90,13 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
       cotizacion_id: form.get('cotizacion_id') ? Number(form.get('cotizacion_id')) : null,
     }).select(outingColumns).single();
     if (saveError) { setError('No se pudo iniciar la salida. Revisa el lugar e intenta de nuevo.'); setBusy(false); return; }
+    let equipmentAttachFailed = false;
+    if (selectedEquipmentIds.length) {
+      const { error: equipmentError } = await supabase.from('instalaciones_orden_equipos').insert(selectedEquipmentIds.map((equipo_id) => ({ orden_id: (data as InstallationOuting).id, equipo_id })));
+      if (equipmentError) { equipmentAttachFailed = true; setNotice('La orden se creó, pero no se pudieron asociar los equipos. Ábrela para completarlo.'); }
+    }
     setOutings(current => [data as InstallationOuting, ...current]);
-    formElement.reset(); setNotice('Salida iniciada. Puedes mantener varias instalaciones activas al mismo tiempo.'); setBusy(false);
+    formElement.reset(); setOrderClient(''); setSelectedEquipmentIds([]); if (!equipmentAttachFailed) setNotice('Orden iniciada. Puedes mantener varias instalaciones activas al mismo tiempo.'); setBusy(false);
   }
 
   async function finishOuting(event: FormEvent<HTMLFormElement>, outing: InstallationOuting) {
@@ -141,10 +151,11 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
     <section className="outing-panel">
       <div className="outing-panel-heading"><div><span className="installation-eyebrow">NUEVA INSTALACIÓN</span><h2>Iniciar orden de trabajo</h2><p>Guarda el lugar al comenzar. Agrega el trabajo, cobro e inversión al finalizar.</p></div></div>
       <form className="outing-form outing-start-form" onSubmit={startOuting}>
-        <label>Nombre del cliente<input name="nombre_cliente" required maxLength={180} placeholder="Nombre de la persona o empresa" /></label>
+        <label>Nombre del cliente<input name="nombre_cliente" required maxLength={180} placeholder="Nombre de la persona o empresa" value={orderClient} onChange={(event) => { setOrderClient(event.target.value); setSelectedEquipmentIds([]); }} /></label>
         <label>Ubicación<input name="lugar" required maxLength={180} placeholder="Dirección o lugar del trabajo" /></label>
         <label className="outing-wide">Descripción de lo solicitado<textarea name="descripcion_solicitud" required maxLength={4000} rows={2} placeholder="Describe lo que pidió el cliente" /></label>
         <label>Técnico asignado<input name="tecnico" maxLength={160} placeholder="Nombre del técnico" /></label>
+        {equipment.filter((item) => item.cliente.trim().toLocaleLowerCase('es-GT') === orderClient.trim().toLocaleLowerCase('es-GT')).length > 0 && <fieldset className="outing-wide outing-equipment-picker"><legend>Equipos activos del cliente</legend>{equipment.filter((item) => item.cliente.trim().toLocaleLowerCase('es-GT') === orderClient.trim().toLocaleLowerCase('es-GT')).map((item) => <label key={item.id}><input type="checkbox" checked={selectedEquipmentIds.includes(item.id)} onChange={(event) => setSelectedEquipmentIds((current) => event.target.checked ? [...current, item.id] : current.filter((id) => id !== item.id))} /><span><b>{item.codigo} · {item.alias || `${item.marca} ${item.modelo}`}</b><small>{item.ubicacion || 'Ubicación sin indicar'}</small></span></label>)}</fieldset>}
         <label>Cotización realizada <span>Opcional</span><select name="cotizacion_id" defaultValue=""><option value="">Sin cotización</option>{quotes.map((quote) => <option key={quote.id} value={quote.id}>{quote.numero} · {quote.cliente || 'Sin cliente'} · {money(quote.total)}</option>)}</select></label>
         <div className="outing-form-actions"><button className="installation-primary-link" type="submit" disabled={busy !== false}>{busy === 'start' ? 'Iniciando…' : 'Iniciar orden de trabajo'} <span>→</span></button></div>
       </form>
