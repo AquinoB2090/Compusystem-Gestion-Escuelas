@@ -127,6 +127,13 @@
 .quote-history-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:13px;padding-top:12px;border-top:1px solid var(--install-line)}
 .quote-history-actions .installation-primary-link,.quote-history-actions button{min-height:36px;margin:0;font-size:10px}
 .quote-history-card{padding:16px}
+.quote-filters{display:grid;grid-template-columns:2fr repeat(3,minmax(130px,1fr));gap:10px;align-items:end}
+.quote-filters label,.outing-date-filters label{display:grid;gap:6px;color:var(--install-ink);font-size:10px;font-weight:700}
+.quote-filters input,.quote-filters select,.outing-date-filters input{height:39px;min-width:0;padding:0 9px;border:1px solid var(--install-line);border-radius:7px;background:var(--install-surface);color:var(--install-ink);font:inherit;font-size:11px}
+.outing-date-filters{display:flex;justify-content:flex-end;gap:10px;margin:-7px 0 16px}
+.outing-date-filters label{min-width:150px}
+@media(max-width:700px){.quote-filters{grid-template-columns:1fr 1fr}.quote-filters label:first-child{grid-column:1/-1}}
+@media(max-width:430px){.quote-filters{grid-template-columns:1fr}.quote-filters label:first-child{grid-column:auto}.outing-date-filters{justify-content:stretch}.outing-date-filters label{min-width:0;flex:1}}
 @media(max-width:500px){.quote-history-main{align-items:flex-start;flex-direction:column}.quote-history-actions{flex-direction:column}.quote-history-actions>*{width:100%;justify-content:center}}
 .installation-start-card .installation-primary-link{display:inline-flex;align-items:center;gap:8px;margin-top:9px}
 @media(max-width:600px){.quote-draft-card{padding:14px}.quote-item-row{grid-template-columns:minmax(0,1fr) 58px;gap:10px;padding:12px}.quote-item-price{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;min-width:0;text-align:left}.quote-item-price small{max-width:65%}.quote-item-price small input{max-width:190px;text-align:left}.quote-item-price>b{font-size:15px}.quote-item-margin{max-width:none}.quote-download-actions{grid-template-columns:1fr}.installation-start-card .installation-primary-link{width:fit-content}}

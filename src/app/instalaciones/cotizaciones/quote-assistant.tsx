@@ -159,18 +159,20 @@ export default function QuoteAssistant({ salesperson, role }: { salesperson: str
     setItems((current) => [...current, { precio_id: -1, producto_id: -1, categoria: 'Mano de obra', descripcion: 'Mano de obra', proveedor: null, quantity: 1, unit_price: 0, purchase_price: 0, moneda: current[0]?.moneda || 'GTQ', line_total: 0, condiciones: null, option_group: null, addedManually: true }]);
   }
 
-  async function saveQuote() {
-    if (!items.length) return;
+  async function saveQuote(): Promise<string | null> {
+    if (!items.length) return null;
     const currency = items[0].moneda;
-    const number = editingQuoteId === null ? `COT-${quoteDate.replaceAll('-', '')}-${Date.now().toString().slice(-6)}` : editingQuoteNumber;
-    const payload = { numero: number, cliente: customer, nit, moneda: currency, articulos: items.map((item) => ({ ...item, precio_final: priceWithMargin(item), margen: marginFor(item) })), total: groups.reduce((sum, group) => sum + totalFor(group.items), 0), estado: 'guardada' };
+    const number = editingQuoteId === null ? undefined : editingQuoteNumber;
+    const payload = { ...(number ? { numero: number } : {}), cliente: customer, nit, moneda: currency, articulos: items.map((item) => ({ ...item, precio_final: priceWithMargin(item), margen: marginFor(item) })), total: groups.reduce((sum, group) => sum + totalFor(group.items), 0), estado: 'guardada' };
     const query = editingQuoteId === null
       ? supabase.from('instalaciones_cotizaciones').insert(payload).select('id,numero,cliente,nit,articulos,estado,creado_en').single()
       : supabase.from('instalaciones_cotizaciones').update({ ...payload, actualizado_en: new Date().toISOString() }).eq('id', editingQuoteId).select('id,numero,cliente,nit,articulos,estado,creado_en').single();
     const { data, error: saveError } = await query;
-    if (saveError) { setError('No se pudo guardar la cotización. Aplica primero la migración de cotizaciones.'); return; }
+    if (saveError) { setError('No se pudo guardar la cotización. Aplica primero las migraciones del módulo.'); return null; }
     if (data) { const saved = data as SavedQuote; setEditingQuoteId(saved.id); setEditingQuoteNumber(saved.numero); }
-    setNotice(`Cotización ${number} guardada en el historial.`);
+    const assignedNumber = (data as SavedQuote | null)?.numero ?? number ?? null;
+    setNotice(`Cotización ${assignedNumber} guardada en el historial.`);
+    return assignedNumber;
   }
 
   function addSuggestedProduct(product: QuoteSuggestion) {
@@ -213,7 +215,8 @@ export default function QuoteAssistant({ salesperson, role }: { salesperson: str
     if (hasMixedCurrency(items)) { setError('Una misma cotización no puede mezclar GTQ y USD.'); return; }
     setExporting(true); setError('');
     try {
-      const quoteNumber = `COT-${quoteDate.replaceAll('-', '')}-${new Date().toLocaleTimeString('en-GB', { timeZone: 'America/Guatemala', hour12: false }).replaceAll(':', '')}`;
+      const quoteNumber = await saveQuote();
+      if (!quoteNumber) return;
       const border = { style: BorderStyle.SINGLE, size: 1, color: 'D9E0E9' };
       const cell = (text: string, options: { bold?: boolean; align?: (typeof AlignmentType)[keyof typeof AlignmentType]; fill?: string } = {}) => new TableCell({
         width: { size: 1, type: WidthType.AUTO },
@@ -270,11 +273,12 @@ export default function QuoteAssistant({ salesperson, role }: { salesperson: str
     } finally { setExporting(false); }
   }
 
-  function downloadPdf() {
+  async function downloadPdf() {
     if (!items.length) return;
     if (hasMixedCurrency(items)) { setError('Una misma cotización no puede mezclar GTQ y USD.'); return; }
     try {
-      const quoteNumber = `COT-${quoteDate.replaceAll('-', '')}-${new Date().toLocaleTimeString('en-GB', { timeZone: 'America/Guatemala', hour12: false }).replaceAll(':', '')}`;
+      const quoteNumber = await saveQuote();
+      if (!quoteNumber) return;
       const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
       pdf.setTextColor(82, 97, 199); pdf.setFont('helvetica', 'bold'); pdf.setFontSize(15); pdf.text('COMPUSYSTEM', 196, 18, { align: 'right' });
       pdf.setTextColor(32, 39, 71); pdf.setFontSize(19); pdf.text('COTIZACIÓN', 196, 28, { align: 'right' });
