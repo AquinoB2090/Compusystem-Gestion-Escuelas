@@ -144,6 +144,7 @@ create table public.precios (
   documento_id  bigint references public.documentos(id),
   tipo          text not null default 'lista' check (tipo in ('lista', 'promocion')),
   precio        numeric(12,2) not null check (precio >= 0),
+  precio_venta  numeric(12,2) check (precio_venta is null or precio_venta >= 0),
   moneda        text not null default 'GTQ' check (moneda in ('GTQ', 'USD')),
   incluye_iva   boolean,                      -- null = el documento no lo dice
   vigente_desde date not null default public.mp_hoy(),

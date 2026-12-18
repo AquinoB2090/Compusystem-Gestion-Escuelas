@@ -17,7 +17,11 @@ type Equipment = {
   activo: boolean;
 };
 
-const emptyForm = { cliente: '', alias: '', marca: '', modelo: '', numero_serie: '', capacidad_btu: '', ubicacion: '', fecha_instalacion: '' };
+const currentDateInput = () => {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Guatemala', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+  return `${parts.find((part) => part.type === 'year')?.value}-${parts.find((part) => part.type === 'month')?.value}-${parts.find((part) => part.type === 'day')?.value}`;
+};
+const emptyForm = () => ({ cliente: '', alias: '', marca: '', modelo: '', numero_serie: '', capacidad_btu: '', ubicacion: '', fecha_instalacion: currentDateInput() });
 const equipmentColumns = 'id,codigo,cliente,alias,marca,modelo,numero_serie,capacidad_btu,ubicacion,fecha_instalacion,activo';
 
 export default function EquipmentManager({ initialEquipment }: { initialEquipment: Equipment[] }) {
@@ -40,7 +44,7 @@ export default function EquipmentManager({ initialEquipment }: { initialEquipmen
 
   function resetForm() {
     setEditing(null);
-    setForm(emptyForm);
+    setForm(emptyForm());
     setError('');
   }
 
@@ -64,7 +68,7 @@ export default function EquipmentManager({ initialEquipment }: { initialEquipmen
       numero_serie: form.numero_serie.trim(),
       capacidad_btu: form.capacidad_btu ? Number(form.capacidad_btu) : null,
       ubicacion: form.ubicacion.trim(),
-      fecha_instalacion: form.fecha_instalacion || null,
+      fecha_instalacion: editing ? form.fecha_instalacion || null : form.fecha_instalacion || currentDateInput(),
     };
     const query = editing
       ? supabase.from('instalaciones_equipos').update(payload).eq('id', editing.id)
@@ -102,7 +106,7 @@ export default function EquipmentManager({ initialEquipment }: { initialEquipmen
         {editing && <button type="button" className="outing-cancel-button" onClick={resetForm}>Cancelar edición</button>}
       </div>
       <form className="equipment-form" onSubmit={(event) => void save(event)}>
-        <label>Cliente<input required maxLength={180} value={form.cliente} onChange={(event) => setForm({ ...form, cliente: event.target.value })} /></label>
+        <label>Cliente<input maxLength={180} value={form.cliente} onChange={(event) => setForm({ ...form, cliente: event.target.value })} /></label>
         <label>Alias<input maxLength={120} value={form.alias} onChange={(event) => setForm({ ...form, alias: event.target.value })} /></label>
         <label>Marca<input maxLength={100} value={form.marca} onChange={(event) => setForm({ ...form, marca: event.target.value })} /></label>
         <label>Modelo<input maxLength={100} value={form.modelo} onChange={(event) => setForm({ ...form, modelo: event.target.value })} /></label>

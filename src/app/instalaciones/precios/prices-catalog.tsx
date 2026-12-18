@@ -6,7 +6,7 @@ import { mergeQuoteItem, readQuoteDraft, saveQuoteDraft, subscribeQuoteDraft, ty
 
 type PriceRow = {
   precio_id: number; categoria: string; producto_id: number; marca: string | null; modelo: string | null; nombre: string;
-  especificaciones: Record<string, unknown> | null; proveedor: string | null; tipo: 'lista' | 'promocion'; precio: number;
+  especificaciones: Record<string, unknown> | null; descripcion: string | null; proveedor: string | null; tipo: 'lista' | 'promocion'; precio: number;
   moneda: 'GTQ' | 'USD'; incluye_iva: boolean | null; vigente_desde: string; vigente_hasta: string | null;
   dias_restantes: number | null; condiciones: string | null; documento_id: number | null; es_mejor_precio: boolean; costo_compra: number | null; precio_configurado: boolean;
 };
@@ -28,10 +28,9 @@ export default function PricesCatalog({ role }: { role: 'admin' | 'ventas' }) {
   const [promotionsOnly, setPromotionsOnly] = useState(false);
   const [selected, setSelected] = useState<PriceRow | null>(null);
   const [editing, setEditing] = useState<PriceRow | null>(null);
-  const [editDescription, setEditDescription] = useState('');
-  const [editProvider, setEditProvider] = useState('');
-  const [editBusy, setEditBusy] = useState(false);
+  const [editName, setEditName] = useState('');
   const [editLoaded, setEditLoaded] = useState(false);
+  const [editBusy, setEditBusy] = useState(false);
   const [editError, setEditError] = useState('');
   const [history, setHistory] = useState<HistoryRow[]>([]);
   const [documents, setDocuments] = useState<Record<number, string>>({});
@@ -67,7 +66,7 @@ export default function PricesCatalog({ role }: { role: 'admin' | 'ventas' }) {
 
   const visibleRows = rows.filter((row) => {
     const term = search.trim().toLocaleLowerCase('es-GT');
-    const text = [row.marca, row.modelo, row.nombre].filter(Boolean).join(' ').toLocaleLowerCase('es-GT');
+    const text = [row.marca, row.modelo, row.descripcion, row.nombre].filter(Boolean).join(' ').toLocaleLowerCase('es-GT');
     return (!term || text.includes(term)) && (!category || row.categoria === category) && (!provider || row.proveedor === provider) && (!promotionsOnly || row.tipo === 'promocion');
   });
 
@@ -80,7 +79,7 @@ export default function PricesCatalog({ role }: { role: 'admin' | 'ventas' }) {
       precio_id: row.precio_id,
       producto_id: row.producto_id,
       categoria: row.categoria,
-      descripcion: [row.marca, row.modelo, row.nombre].filter((value, index, values) => value && values.indexOf(value) === index).join(' · '),
+      descripcion: [row.marca, row.modelo, row.descripcion, row.nombre].filter((value, index, values) => value && values.indexOf(value) === index).join(' · '),
       proveedor: row.proveedor,
       quantity: 1,
       unit_price: Number(row.precio),
@@ -110,9 +109,9 @@ export default function PricesCatalog({ role }: { role: 'admin' | 'ventas' }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          categoria: form.get('categoria'), marca: form.get('marca'), modelo: form.get('modelo'),
-          nombre: form.get('nombre'), descripcion: form.get('descripcion'), proveedor_id: form.get('proveedor_id'),
-          precio: form.get('precio'), moneda: form.get('moneda'),
+          nombre: form.get('nombre'),
+          precio_compra: form.get('precio_compra'),
+          precio_venta: form.get('precio_venta'),
         }),
       });
     } catch {
@@ -154,14 +153,10 @@ export default function PricesCatalog({ role }: { role: 'admin' | 'ventas' }) {
   }
 
   async function openEditor(row: PriceRow) {
-    setEditing(row); setEditError(''); setEditDescription(''); setEditProvider(''); setEditLoaded(false);
-    const [product, price] = await Promise.all([
-      supabase.from('productos').select('descripcion').eq('id', row.producto_id).maybeSingle(),
-      supabase.from('precios').select('proveedor_id').eq('id', row.precio_id).maybeSingle(),
-    ]);
-    if (product.error || price.error) { setEditError('No se pudieron cargar los datos del producto.'); return; }
-    setEditDescription(product.data?.descripcion || '');
-    setEditProvider(price.data?.proveedor_id ? String(price.data.proveedor_id) : '');
+    setEditing(row); setEditError(''); setEditName(''); setEditLoaded(false);
+    const { data, error: productError } = await supabase.from('productos').select('descripcion').eq('id', row.producto_id).maybeSingle();
+    if (productError) { setEditError('No se pudieron cargar los datos del producto.'); return; }
+    setEditName([row.marca, row.modelo, row.nombre, data?.descripcion].filter(Boolean).join(' · '));
     setEditLoaded(true);
   }
 
@@ -173,8 +168,10 @@ export default function PricesCatalog({ role }: { role: 'admin' | 'ventas' }) {
     let response: Response;
     try {
       response = await fetch('/api/instalaciones/precios', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-        precio_id: editing.precio_id, categoria: form.get('categoria'), marca: form.get('marca'), modelo: form.get('modelo'), nombre: form.get('nombre'),
-        descripcion: form.get('descripcion'), costo_compra: form.get('costo_compra'), moneda: form.get('moneda'), proveedor_id: form.get('proveedor_id'),
+        precio_id: editing.precio_id,
+        nombre: form.get('nombre'),
+        precio_compra: form.get('precio_compra'),
+        precio_venta: form.get('precio_venta'),
       }) });
     } catch { setEditBusy(false); setEditError('No se pudo conectar con el servidor.'); return; }
     const result = await response.json().catch(() => ({}));
@@ -189,13 +186,9 @@ export default function PricesCatalog({ role }: { role: 'admin' | 'ventas' }) {
     {manualNotice && <p className="price-draft-notice" role="status">{manualNotice}</p>}
     {manualError && <div className="installation-alert" role="alert">{manualError}</div>}
     {manualOpen && <section className="price-manual-panel" aria-label="Alta de producto directo al catálogo"><div className="price-manual-heading"><div><span className="installation-eyebrow">ALTA DIRECTA</span><h2>Agregar producto al catálogo</h2><p>Este producto se publicará de inmediato y no pasará por revisión.</p></div><button className="price-modal-close" type="button" aria-label="Cerrar formulario" onClick={() => setManualOpen(false)}>×</button></div><form className="price-manual-form" onSubmit={addManualPrice}>
-      <label>Categoría<select name="categoria" required defaultValue=""><option value="" disabled>Selecciona una categoría</option>{categories.map((item) => <option value={item.nombre} key={item.id}>{item.nombre}</option>)}</select></label>
-      <label>Nombre del producto<input name="nombre" required maxLength={180} placeholder="Ej. Cámara IP para exterior" /></label>
-      <label>Marca <span>Opcional</span><input name="marca" maxLength={100} /></label><label>Modelo <span>Opcional</span><input name="modelo" maxLength={120} /></label>
-      <label className="price-manual-wide">Descripción <span>Opcional</span><textarea name="descripcion" maxLength={1000} rows={2} /></label>
-      <label>Proveedor<select name="proveedor_id" defaultValue=""><option value="">Sin proveedor</option>{providers.map((item) => <option value={item.id} key={item.id}>{item.nombre}</option>)}</select></label>
-      <label>Costo unitario<input name="precio" type="number" min="0" max="10000000" step="0.01" required placeholder="0.00" /></label>
-      <label>Moneda<select name="moneda" defaultValue="GTQ"><option value="GTQ">GTQ · Quetzales</option><option value="USD">USD · Dólares</option></select></label>
+      <label className="price-manual-wide">Nombre<input name="nombre" required maxLength={1000} placeholder="Marca, modelo y descripción del producto" /></label>
+      <label>Precio de compra (Q)<input name="precio_compra" type="number" min="0" max="10000000" step="0.01" required placeholder="0.00" /></label>
+      <label>Precio de venta (Q)<input name="precio_venta" type="number" min="0" max="10000000" step="0.01" required placeholder="0.00" /></label>
       <div className="price-manual-actions"><button type="button" className="review-secondary" onClick={() => setManualOpen(false)}>Cancelar</button><button className="review-approve" type="submit" disabled={manualBusy}>{manualBusy ? 'Guardando…' : 'Agregar al catálogo'}</button></div>
     </form></section>}
     {quoteNotice && <p className="price-draft-notice" role="status">{quoteNotice}</p>}
@@ -213,8 +206,7 @@ export default function PricesCatalog({ role }: { role: 'admin' | 'ventas' }) {
         return <div className="price-card-shell" key={row.precio_id}>
           <button className={`price-card ${stale ? 'price-card-stale' : ''}`} onClick={() => void openProduct(row)}>
             <span className="price-card-top"><span>{row.categoria}</span>{row.tipo === 'promocion' && <span className="price-promo-badge">Promoción</span>}</span>
-            <b className="price-product-name">{[row.marca, row.modelo].filter(Boolean).join(' ') || row.nombre}</b>
-            {row.nombre !== [row.marca, row.modelo].filter(Boolean).join(' ') && <span className="price-product-description">{row.nombre}</span>}
+            <b className="price-product-name">{[row.marca, row.modelo, row.descripcion, row.nombre].filter((value, index, values) => value && values.indexOf(value) === index).join(' · ')}</b>
             <span className="price-amount">{row.precio_configurado ? currency(row.precio, row.moneda) : 'Margen pendiente'}</span>
             {row.costo_compra !== null && <span className="price-cost">Costo de compra: {currency(row.costo_compra, row.moneda)}</span>}
             <span className="price-provider">{row.proveedor || 'Proveedor sin especificar'}</span>
@@ -231,9 +223,9 @@ export default function PricesCatalog({ role }: { role: 'admin' | 'ventas' }) {
     </div>}
     {!loading && rows.length > 0 && <p className="price-result-count">{visibleRows.length} {visibleRows.length === 1 ? 'resultado' : 'resultados'}</p>}
     {selected && <div className="price-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelected(null); }}><section className="price-modal" role="dialog" aria-modal="true" aria-labelledby="price-modal-title">
-      <button className="price-modal-close" aria-label="Cerrar" onClick={() => setSelected(null)}>×</button><span className="installation-eyebrow">HISTORIAL DEL PRODUCTO</span><h2 id="price-modal-title">{[selected.marca, selected.modelo].filter(Boolean).join(' ') || selected.nombre}</h2><p className="price-modal-subtitle">{selected.nombre} · {selected.categoria}</p>
+      <button className="price-modal-close" aria-label="Cerrar" onClick={() => setSelected(null)}>×</button><span className="installation-eyebrow">HISTORIAL DEL PRODUCTO</span><h2 id="price-modal-title">{[selected.marca, selected.modelo, selected.descripcion, selected.nombre].filter((value, index, values) => value && values.indexOf(value) === index).join(' · ')}</h2><p className="price-modal-subtitle">{selected.categoria}</p>
       {historyLoading ? <div className="price-empty">Cargando historial…</div> : <div className="price-history-list">{history.map((item) => <article className="price-history-row" key={item.precio_id}><div>{item.precio !== null ? <b>{currency(item.precio, item.moneda)}</b> : <b>Margen pendiente</b>}{item.costo_compra !== null && <span>Costo de compra: {currency(item.costo_compra, item.moneda)}</span>}<span>{item.tipo === 'promocion' ? 'Promoción' : 'Precio de lista'}{item.incluye_iva !== null ? ` · ${item.incluye_iva ? 'Incluye IVA' : 'Más IVA'}` : ''}</span><small>{item.proveedor || 'Proveedor sin especificar'}</small><small>Vigente desde {date(item.vigente_desde)}{item.vigente_hasta ? ` hasta ${date(item.vigente_hasta)}` : ''}</small>{item.condiciones && <small>{item.condiciones}</small>}</div>{role === 'admin' && item.documento_id && documents[item.documento_id] && <a className="installation-primary-link" href={documents[item.documento_id]} target="_blank" rel="noreferrer">Ver documento original</a>}</article>)}{!history.length && <div className="price-empty">No hay historial disponible.</div>}</div>}
     </section></div>}
-    {editing && <div className="price-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditing(null); }}><section className="price-modal price-edit-modal" role="dialog" aria-modal="true" aria-labelledby="price-edit-title"><button className="price-modal-close" type="button" aria-label="Cerrar" onClick={() => setEditing(null)}>×</button><span className="installation-eyebrow">EDICIÓN DEL CATÁLOGO</span><h2 id="price-edit-title">Editar producto</h2><p className="price-modal-subtitle">Actualiza los datos del producto y su costo de compra.</p>{editError && <div className="installation-alert" role="alert">{editError}</div>}{!editLoaded ? <div className="price-empty">Cargando datos del producto…</div> : <form className="price-edit-form" onSubmit={saveProductEdit}><label>Categoría<select name="categoria" defaultValue={editing.categoria} required>{categories.map((item) => <option key={item.id} value={item.nombre}>{item.nombre}</option>)}</select></label><label>Nombre<input name="nombre" defaultValue={editing.nombre} maxLength={180} required /></label><label>Marca<input name="marca" defaultValue={editing.marca || ''} maxLength={100} /></label><label>Modelo<input name="modelo" defaultValue={editing.modelo || ''} maxLength={120} /></label><label className="price-edit-wide">Descripción<textarea name="descripcion" value={editDescription} onChange={(event) => setEditDescription(event.target.value)} maxLength={1000} rows={3} /></label><label>Proveedor<select name="proveedor_id" value={editProvider} onChange={(event) => setEditProvider(event.target.value)}><option value="">Sin proveedor</option>{providers.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select></label><label>Costo de compra<input name="costo_compra" type="number" min="0" max="10000000" step="0.01" defaultValue={editing.costo_compra ?? editing.precio} required /></label><label>Moneda<select name="moneda" defaultValue={editing.moneda}><option value="GTQ">GTQ · Quetzales</option><option value="USD">USD · Dólares</option></select></label><div className="price-edit-actions"><button type="button" className="review-secondary" onClick={() => setEditing(null)}>Cancelar</button><button type="submit" className="review-approve" disabled={editBusy}>{editBusy ? 'Guardando…' : 'Guardar cambios'}</button></div></form>}</section></div>}
+    {editing && <div className="price-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditing(null); }}><section className="price-modal price-edit-modal" role="dialog" aria-modal="true" aria-labelledby="price-edit-title"><button className="price-modal-close" type="button" aria-label="Cerrar" onClick={() => setEditing(null)}>×</button><span className="installation-eyebrow">EDICIÓN DEL CATÁLOGO</span><h2 id="price-edit-title">Editar producto</h2><p className="price-modal-subtitle">Nombre y precios de compra y venta.</p>{editError && <div className="installation-alert" role="alert">{editError}</div>}{!editLoaded ? <div className="price-empty">Cargando datos del producto…</div> : <form className="price-edit-form" onSubmit={saveProductEdit}><label className="price-edit-wide">Nombre<input name="nombre" value={editName} onChange={(event) => setEditName(event.target.value)} maxLength={1000} required /></label><label>Precio de compra ({editing.moneda})<input name="precio_compra" type="number" min="0" max="10000000" step="0.01" defaultValue={editing.costo_compra ?? ''} required /></label><label>Precio de venta ({editing.moneda})<input name="precio_venta" type="number" min="0" max="10000000" step="0.01" defaultValue={editing.precio} required /></label><div className="price-edit-actions"><button type="button" className="review-secondary" onClick={() => setEditing(null)}>Cancelar</button><button type="submit" className="review-approve" disabled={editBusy}>{editBusy ? 'Guardando…' : 'Guardar cambios'}</button></div></form>}</section></div>}
   </div>;
 }
