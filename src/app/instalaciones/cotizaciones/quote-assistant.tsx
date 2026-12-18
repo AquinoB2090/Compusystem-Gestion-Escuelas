@@ -11,7 +11,7 @@ import { clearQuoteDraft, mergeQuoteItem, readQuoteDraft, saveQuoteDraft, subscr
 type ChatMessage = { role: 'user' | 'assistant'; content: string };
 type QuoteSuggestion = { precio_id: number; producto_id: number; categoria: string; descripcion: string; proveedor: string | null; precio: number; costo_compra?: number | null; moneda: 'GTQ' | 'USD'; condiciones: string | null };
 type QuoteResult = { message: string; questions: string[]; ready: boolean; items: QuoteItem[]; suggestions: QuoteSuggestion[] };
-type SavedQuote = { id: number; numero: string; cliente: string; nit: string; articulos: QuoteItem[]; estado: 'guardada' | 'finalizada'; creado_en: string };
+type SavedQuote = { id: number; numero: string; cliente: string; nit: string; articulos: QuoteItem[]; estado: 'guardada' | 'finalizada'; creado_en: string; descuento_tipo?: 'porcentaje' | 'monto' | null; descuento_valor?: number; impuesto_porcentaje?: number };
 
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Guatemala' }).format(new Date());
 const money = (amount: number, currency: 'GTQ' | 'USD') => new Intl.NumberFormat('es-GT', { style: 'currency', currency }).format(amount);
@@ -27,6 +27,9 @@ export default function QuoteAssistant({ salesperson, role }: { salesperson: str
   const [ready, setReady] = useState(false);
   const [customer, setCustomer] = useState('');
   const [nit, setNit] = useState('');
+  const [quoteDiscountType, setQuoteDiscountType] = useState<'porcentaje' | 'monto'>('monto');
+  const [quoteDiscountValue, setQuoteDiscountValue] = useState('');
+  const [taxRate, setTaxRate] = useState('0');
   const [margins, setMargins] = useState<Record<string, string>>({});
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -48,12 +51,13 @@ export default function QuoteAssistant({ salesperson, role }: { salesperson: str
     const quoteId = Number(new URLSearchParams(window.location.search).get('editar'));
     if (!Number.isSafeInteger(quoteId) || quoteId < 1) return;
     let cancelled = false;
-    void supabase.from('instalaciones_cotizaciones').select('id,numero,cliente,nit,articulos,estado').eq('id', quoteId).maybeSingle().then(({ data, error: loadError }) => {
+    void supabase.from('instalaciones_cotizaciones').select('id,numero,cliente,nit,articulos,estado,descuento_tipo,descuento_valor,impuesto_porcentaje').eq('id', quoteId).maybeSingle().then(({ data, error: loadError }) => {
       if (cancelled) return;
       if (loadError || !data) { setError('No se pudo abrir la cotización guardada.'); return; }
       const quote = data as SavedQuote;
       setItems(quote.articulos.map((item) => ({ ...item, line_total: item.quantity * item.unit_price })));
       setCustomer(quote.cliente); setNit(quote.nit); setEditingQuoteId(quote.id); setEditingQuoteNumber(quote.numero);
+      setQuoteDiscountType(quote.descuento_tipo || 'monto'); setQuoteDiscountValue(String(quote.descuento_valor || '')); setTaxRate(String(quote.impuesto_porcentaje || 0));
       setMargins(Object.fromEntries(quote.articulos.map((item) => [`${item.precio_id}|${item.option_group ?? ''}`, String((item as QuoteItem & { margen?: number }).margen ?? 30)])));
       setNotice(`Editando ${quote.numero}.`);
     });
@@ -99,6 +103,9 @@ export default function QuoteAssistant({ salesperson, role }: { salesperson: str
     return Math.round(cost * (1 + marginFor(item) / 100) * 100) / 100;
   };
   const totalFor = (groupItems: QuoteItem[]) => groupItems.reduce((sum, item) => sum + item.quantity * priceWithMargin(item), 0);
+  const discountFor = (subtotal: number) => Math.min(subtotal, quoteDiscountType === 'porcentaje' ? subtotal * Math.min(100, Math.max(0, Number(quoteDiscountValue) || 0)) / 100 : Math.max(0, Number(quoteDiscountValue) || 0));
+  const taxFor = (subtotal: number) => Math.max(0, subtotal - discountFor(subtotal)) * Math.min(100, Math.max(0, Number(taxRate) || 0)) / 100;
+  const finalFor = (groupItems: QuoteItem[]) => { const subtotal = totalFor(groupItems); return subtotal - discountFor(subtotal) + taxFor(subtotal); };
   const changeMargin = (item: QuoteItem, value: string) => setMargins((current) => ({ ...current, [marginKey(item)]: value }));
   const hasMixedCurrency = (list: QuoteItem[]) => [...new Set(list.map((item) => item.moneda))].length > 1;
 
@@ -163,7 +170,11 @@ export default function QuoteAssistant({ salesperson, role }: { salesperson: str
     if (!items.length) return null;
     const currency = items[0].moneda;
     const number = editingQuoteId === null ? undefined : editingQuoteNumber;
-    const payload = { ...(number ? { numero: number } : {}), cliente: customer, nit, moneda: currency, articulos: items.map((item) => ({ ...item, precio_final: priceWithMargin(item), margen: marginFor(item) })), total: groups.reduce((sum, group) => sum + totalFor(group.items), 0), estado: 'guardada' };
+    const subtotal = groups.reduce((sum, group) => sum + totalFor(group.items), 0);
+    const discountAmount = groups.reduce((sum, group) => sum + discountFor(totalFor(group.items)), 0);
+    const taxAmount = groups.reduce((sum, group) => sum + taxFor(totalFor(group.items)), 0);
+    const finalTotal = groups.reduce((sum, group) => sum + finalFor(group.items), 0);
+    const payload = { ...(number ? { numero: number } : {}), cliente: customer, nit, moneda: currency, articulos: items.map((item) => ({ ...item, precio_final: priceWithMargin(item), margen: marginFor(item) })), subtotal, descuento_tipo: quoteDiscountType, descuento_valor: Math.max(0, Number(quoteDiscountValue) || 0), descuento_monto: discountAmount, impuesto_porcentaje: Math.min(100, Math.max(0, Number(taxRate) || 0)), impuesto_monto: taxAmount, total: finalTotal, estado: 'guardada' };
     const query = editingQuoteId === null
       ? supabase.from('instalaciones_cotizaciones').insert(payload).select('id,numero,cliente,nit,articulos,estado,creado_en').single()
       : supabase.from('instalaciones_cotizaciones').update({ ...payload, actualizado_en: new Date().toISOString() }).eq('id', editingQuoteId).select('id,numero,cliente,nit,articulos,estado,creado_en').single();
@@ -205,6 +216,7 @@ export default function QuoteAssistant({ salesperson, role }: { salesperson: str
     setItems([]);
     setEditingQuoteId(null);
     setEditingQuoteNumber('');
+    setQuoteDiscountType('monto'); setQuoteDiscountValue(''); setTaxRate('0');
     setReady(false);
     setSuggestions([]);
     setQuestions([]);
@@ -242,7 +254,10 @@ export default function QuoteAssistant({ salesperson, role }: { salesperson: str
         return [
           ...(hasAlternatives ? [new Paragraph({ heading: 'Heading2', spacing: { before: 220, after: 100 }, children: [new TextRun({ text: group.label, bold: true, color: '5261C7', size: 25 })] })] : []),
           makeTable(group.items),
-          new Paragraph({ alignment: AlignmentType.RIGHT, spacing: { before: 90, after: 170 }, children: [new TextRun({ text: `${hasAlternatives ? `Total ${group.label}` : 'Total'}: ${money(groupTotal, groupCurrency)}`, bold: true, size: 23, color: '202747' })] }),
+          new Paragraph({ alignment: AlignmentType.RIGHT, spacing: { before: 90, after: 45 }, children: [new TextRun({ text: `Subtotal: ${money(groupTotal, groupCurrency)}`, size: 19, color: '68718A' })] }),
+          new Paragraph({ alignment: AlignmentType.RIGHT, spacing: { after: 45 }, children: [new TextRun({ text: `Descuento: − ${money(discountFor(groupTotal), groupCurrency)}`, size: 19, color: '68718A' })] }),
+          new Paragraph({ alignment: AlignmentType.RIGHT, spacing: { after: 45 }, children: [new TextRun({ text: `Impuesto (${Math.max(0, Number(taxRate) || 0)}%): ${money(taxFor(groupTotal), groupCurrency)}`, size: 19, color: '68718A' })] }),
+          new Paragraph({ alignment: AlignmentType.RIGHT, spacing: { before: 20, after: 170 }, children: [new TextRun({ text: `${hasAlternatives ? `Total ${group.label}` : 'Total'}: ${money(finalFor(group.items), groupCurrency)}`, bold: true, size: 23, color: '202747' })] }),
         ];
       });
       const document = new Document({
@@ -268,6 +283,7 @@ export default function QuoteAssistant({ salesperson, role }: { salesperson: str
       setItems([]);
       setEditingQuoteId(null);
       setEditingQuoteNumber('');
+      setQuoteDiscountType('monto'); setQuoteDiscountValue(''); setTaxRate('0');
       setReady(false);
       setSuggestions([]);
       setQuestions([]);
@@ -307,7 +323,13 @@ export default function QuoteAssistant({ salesperson, role }: { salesperson: str
         y += 8;
         if (y > 255) { pdf.addPage(); y = 20; }
         pdf.setFont('helvetica', 'bold'); pdf.setFontSize(10); pdf.setTextColor(32, 39, 71);
-        pdf.text(`${hasAlternatives ? `Total ${group.label}` : 'Total'}: ${money(totalFor(group.items), group.items[0].moneda)}`, 196, y, { align: 'right' });
+        const groupSubtotal = totalFor(group.items);
+        pdf.text(`Subtotal: ${money(groupSubtotal, group.items[0].moneda)}`, 196, y, { align: 'right' }); y += 5;
+        pdf.text(`Descuento: − ${money(discountFor(groupSubtotal), group.items[0].moneda)}`, 196, y, { align: 'right' }); y += 5;
+        pdf.text(`Impuesto (${Math.max(0, Number(taxRate) || 0)}%): ${money(taxFor(groupSubtotal), group.items[0].moneda)}`, 196, y, { align: 'right' }); y += 5;
+        pdf.setFont('helvetica', 'bold');
+        pdf.text(`${hasAlternatives ? `Total ${group.label}` : 'Total'}: ${money(finalFor(group.items), group.items[0].moneda)}`, 196, y, { align: 'right' });
+        pdf.setFont('helvetica', 'normal');
         y += 11;
       }
       pdf.setFont('helvetica', 'italic'); pdf.setFontSize(8); pdf.setTextColor(123, 132, 154); pdf.text('Documento borrador sujeto a revisión.', 14, Math.min(y, 270));
@@ -340,9 +362,10 @@ export default function QuoteAssistant({ salesperson, role }: { salesperson: str
           {groups.map((group) => <section className="quote-option-group" key={group.label}>
             {hasAlternatives && <h3 className="quote-option-heading">{group.label}</h3>}
             {group.items.map((item) => <article className="quote-item-row" key={`${item.precio_id}-${group.label}`}><div className="quote-item-name"><input aria-label="Descripción del artículo" value={item.descripcion} onChange={(event) => editItem(item, 'descripcion', event.target.value)} /><small>{item.categoria}{item.proveedor ? ` · ${item.proveedor}` : ''}</small>{item.condiciones && <small>{item.condiciones}</small>}<label className="quote-item-margin">Margen sobre costo de compra (%)<input type="number" min={0} max={9999} step="0.01" value={margins[marginKey(item)] ?? '30'} onChange={(event) => changeMargin(item, event.target.value)} /></label><button type="button" className="review-danger" onClick={() => removeItem(item.precio_id, item.option_group)}>Eliminar artículo</button></div><label className="quote-quantity">Cant.<input type="number" min={1} max={10000} step={1} value={item.quantity} onChange={(event) => changeQuantity(item.precio_id, item.option_group, event.target.value)} /></label><div className="quote-item-price"><small>{item.purchase_price !== null && item.purchase_price !== undefined ? `${money(item.purchase_price, item.moneda)} costo c/u` : 'Costo no disponible'} · venta c/u <input aria-label="Precio unitario de venta" type="number" min={0} step="0.01" value={priceWithMargin(item)} onChange={(event) => { const cost = Math.max(0, Number(event.target.value) || 0) / (1 + marginFor(item) / 100); setItems((current) => current.map((row) => row.precio_id === item.precio_id ? { ...row, purchase_price: cost, unit_price: cost * 1.3 } : row)); }} /></small><b>{money(item.quantity * priceWithMargin(item), item.moneda)}</b></div></article>)}
-            <div className="quote-option-total"><span>{hasAlternatives ? `Total ${group.label}` : 'Total'}</span><b>{money(totalFor(group.items), group.items[0].moneda)}</b></div>
+            <div className="quote-option-total"><span>Subtotal: {money(totalFor(group.items), group.items[0].moneda)}<small>Descuento: − {money(discountFor(totalFor(group.items)), group.items[0].moneda)} · Impuesto: {money(taxFor(totalFor(group.items)), group.items[0].moneda)}</small>{hasAlternatives && <small>Total {group.label}</small>}</span><b>{money(finalFor(group.items), group.items[0].moneda)}</b></div>
           </section>)}
-          <small className="quote-no-tax">No se agrega IVA.</small>
+          <div className="quote-tax-fields"><label>Descuento<select value={quoteDiscountType} onChange={(event) => setQuoteDiscountType(event.target.value as 'porcentaje' | 'monto')}><option value="monto">Monto fijo</option><option value="porcentaje">Porcentaje</option></select></label><label>{quoteDiscountType === 'porcentaje' ? 'Descuento (%)' : 'Descuento'}<input type="number" min="0" max={quoteDiscountType === 'porcentaje' ? 100 : undefined} step="0.01" value={quoteDiscountValue} onChange={(event) => setQuoteDiscountValue(event.target.value)} /></label><label>Impuesto (%)<input type="number" min="0" max="100" step="0.01" value={taxRate} onChange={(event) => setTaxRate(event.target.value)} /></label></div>
+          <small className="quote-no-tax">Los importes se recalculan al cambiar artículos, descuento o impuesto.</small>
         </div>}
         <section className="quote-catalog-picker" aria-label="Opciones sugeridas por el asistente">
           <div className="quote-picker-heading"><div><b>Opciones sugeridas</b><small>Solo productos relacionados con lo que estás solicitando.</small></div><span>{suggestions.length}</span></div>

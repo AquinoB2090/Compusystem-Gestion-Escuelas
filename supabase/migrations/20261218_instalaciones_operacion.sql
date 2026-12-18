@@ -6,7 +6,13 @@ create sequence if not exists public.instalaciones_orden_numero_seq;
 create sequence if not exists public.instalaciones_equipo_numero_seq;
 
 alter table public.instalaciones_cotizaciones
-  add column if not exists actualizado_por uuid references auth.users(id);
+  add column if not exists actualizado_por uuid references auth.users(id),
+  add column if not exists subtotal numeric(14,2) not null default 0 check (subtotal >= 0),
+  add column if not exists descuento_tipo text check (descuento_tipo in ('porcentaje','monto')),
+  add column if not exists descuento_valor numeric(14,2) not null default 0 check (descuento_valor >= 0),
+  add column if not exists descuento_monto numeric(14,2) not null default 0 check (descuento_monto >= 0),
+  add column if not exists impuesto_porcentaje numeric(5,2) not null default 0 check (impuesto_porcentaje between 0 and 100),
+  add column if not exists impuesto_monto numeric(14,2) not null default 0 check (impuesto_monto >= 0);
 alter table public.instalaciones_salidas
   add column if not exists numero text,
   add column if not exists descripcion_solicitud text not null default '',
@@ -31,6 +37,7 @@ update public.instalaciones_cotizaciones q
 set numero = 'COT-' || lpad(numbered.n::text, 4, '0')
 from numbered
 where q.id = numbered.id;
+update public.instalaciones_cotizaciones set subtotal = total where subtotal = 0 and total > 0;
 select setval('public.instalaciones_cotizacion_numero_seq', greatest(coalesce((select max(id) from public.instalaciones_cotizaciones), 1), 1), exists(select 1 from public.instalaciones_cotizaciones));
 
 with numbered as (
