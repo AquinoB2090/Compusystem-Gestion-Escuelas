@@ -203,6 +203,8 @@ export default function QuoteAssistant({ salesperson, role }: { salesperson: str
   function clearDraft() {
     clearQuoteDraft();
     setItems([]);
+    setEditingQuoteId(null);
+    setEditingQuoteNumber('');
     setReady(false);
     setSuggestions([]);
     setQuestions([]);
@@ -264,6 +266,8 @@ export default function QuoteAssistant({ salesperson, role }: { salesperson: str
       const link = window.document.createElement('a'); link.href = url; link.download = `${quoteNumber}.docx`; link.click(); URL.revokeObjectURL(url);
       clearQuoteDraft();
       setItems([]);
+      setEditingQuoteId(null);
+      setEditingQuoteNumber('');
       setReady(false);
       setSuggestions([]);
       setQuestions([]);

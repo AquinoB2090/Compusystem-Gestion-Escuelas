@@ -5,7 +5,7 @@ export default async function SalidasPage() {
   const { supabase } = await requireInstallationRole();
   const { data, error } = await supabase
     .from('instalaciones_salidas')
-    .select('id,numero,nombre_cliente,lugar,descripcion_solicitud,notas,tecnico,fecha_inicio,fecha_fin,trabajo_realizado,cobrado,invertido,factura,descuento_factura,ganancia,estado,creado_en,creado_por,cotizacion_id')
+    .select('id,numero,nombre_cliente,lugar,descripcion_solicitud,notas,tecnico,fecha_inicio,fecha_fin,trabajo_realizado,cobrado,invertido,factura,descuento_factura,ganancia,estado,creado_en,creado_por,cotizacion_id,descuento_tipo,descuento_valor,motivo_descuento,orden_anterior_id,orden_siguiente_id')
     .order('fecha_inicio', { ascending: false })
     .order('id', { ascending: false });
 

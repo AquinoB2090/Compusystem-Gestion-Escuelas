@@ -104,6 +104,7 @@ create table if not exists public.instalaciones_orden_items (
   cantidad numeric(12,2) not null check (cantidad > 0),
   unidad text not null default 'unidad',
   costo_unitario numeric(14,2) not null check (costo_unitario >= 0),
+  moneda text not null default 'GTQ' check (moneda in ('GTQ','USD')),
   asumido_por text not null default 'cliente' check (asumido_por in ('cliente','empresa')),
   creado_por uuid not null default auth.uid() references auth.users(id),
   creado_en timestamptz not null default now(),
@@ -147,7 +148,12 @@ $$;
 create or replace function public.instalaciones_proteger_orden_finalizada()
 returns trigger language plpgsql as $$
 begin
-  if old.estado = 'finalizada' and current_setting('app.instalaciones_auditoria_especial', true) is distinct from 'on' then
+  if (old.orden_anterior_id is not null or old.orden_siguiente_id is not null)
+     and lower(trim(old.nombre_cliente)) is distinct from lower(trim(new.nombre_cliente)) then
+    raise exception 'No se puede cambiar el cliente de una cadena de órdenes';
+  end if;
+  if old.estado = 'finalizada' and current_setting('app.instalaciones_auditoria_especial', true) is distinct from 'on'
+     and (to_jsonb(old) - 'orden_siguiente_id' - 'actualizado_en' - 'actualizado_por') is distinct from (to_jsonb(new) - 'orden_siguiente_id' - 'actualizado_en' - 'actualizado_por') then
     raise exception 'No se puede modificar una orden finalizada';
   end if;
   if old.estado <> 'finalizada' and new.estado = 'finalizada'
@@ -197,6 +203,47 @@ begin
 end;
 $$;
 
+create or replace function public.instalaciones_validar_equipo_cliente()
+returns trigger language plpgsql as $$
+declare cliente_orden text; cliente_equipo text;
+begin
+  select trim(nombre_cliente) into cliente_orden from public.instalaciones_salidas where id = new.orden_id;
+  select trim(cliente) into cliente_equipo from public.instalaciones_equipos where id = new.equipo_id;
+  if cliente_orden is null or cliente_equipo is null or lower(cliente_orden) <> lower(cliente_equipo) then
+    raise exception 'El equipo debe pertenecer al mismo cliente de la orden';
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function public.instalaciones_validar_cadena_orden()
+returns trigger language plpgsql as $$
+declare anterior public.instalaciones_salidas%rowtype;
+begin
+  if new.orden_anterior_id is null then return new; end if;
+  if new.orden_anterior_id = new.id then raise exception 'Una orden no puede encadenarse consigo misma'; end if;
+  select * into anterior from public.instalaciones_salidas where id = new.orden_anterior_id for update;
+  if not found or anterior.estado <> 'finalizada' then raise exception 'Solo se puede continuar desde una orden finalizada'; end if;
+  if lower(trim(anterior.nombre_cliente)) <> lower(trim(new.nombre_cliente)) then raise exception 'La orden encadenada debe conservar el cliente original'; end if;
+  if anterior.orden_siguiente_id is not null and anterior.orden_siguiente_id <> new.id then raise exception 'La orden anterior ya tiene una sucesora'; end if;
+  return new;
+end;
+$$;
+
+create or replace function public.instalaciones_actualizar_cadena_orden()
+returns trigger language plpgsql as $$
+begin
+  if tg_op = 'UPDATE' and old.orden_anterior_id is not null and old.orden_anterior_id is distinct from new.orden_anterior_id then
+    update public.instalaciones_salidas set orden_siguiente_id = null where id = old.orden_anterior_id and orden_siguiente_id = old.id;
+  end if;
+  if tg_op <> 'DELETE' and new.orden_anterior_id is not null then
+    update public.instalaciones_salidas set orden_siguiente_id = new.id where id = new.orden_anterior_id;
+  end if;
+  if tg_op = 'DELETE' then return old; end if;
+  return new;
+end;
+$$;
+
 drop trigger if exists instalaciones_salidas_proteccion on public.instalaciones_salidas;
 create trigger instalaciones_salidas_proteccion before update on public.instalaciones_salidas for each row execute function public.instalaciones_proteger_orden_finalizada();
 drop trigger if exists instalaciones_salidas_auditoria on public.instalaciones_salidas;
@@ -225,6 +272,12 @@ drop trigger if exists instalaciones_orden_cotizaciones_proteccion on public.ins
 create trigger instalaciones_orden_cotizaciones_proteccion before insert or update or delete on public.instalaciones_orden_cotizaciones for each row execute function public.instalaciones_proteger_detalle_orden();
 drop trigger if exists instalaciones_orden_cotizaciones_auditoria on public.instalaciones_orden_cotizaciones;
 create trigger instalaciones_orden_cotizaciones_auditoria after insert or update or delete on public.instalaciones_orden_cotizaciones for each row execute function public.instalaciones_auditar_cambio();
+drop trigger if exists instalaciones_orden_equipos_cliente on public.instalaciones_orden_equipos;
+create trigger instalaciones_orden_equipos_cliente before insert or update on public.instalaciones_orden_equipos for each row execute function public.instalaciones_validar_equipo_cliente();
+drop trigger if exists instalaciones_salidas_cadena on public.instalaciones_salidas;
+create trigger instalaciones_salidas_cadena before insert or update of orden_anterior_id,nombre_cliente on public.instalaciones_salidas for each row execute function public.instalaciones_validar_cadena_orden();
+drop trigger if exists instalaciones_salidas_cadena_actualizar on public.instalaciones_salidas;
+create trigger instalaciones_salidas_cadena_actualizar after insert or update of orden_anterior_id or delete on public.instalaciones_salidas for each row execute function public.instalaciones_actualizar_cadena_orden();
 
 alter table public.instalaciones_equipos enable row level security;
 alter table public.instalaciones_orden_equipos enable row level security;
