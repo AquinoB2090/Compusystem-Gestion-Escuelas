@@ -61,7 +61,8 @@ select v.id as precio_id,
        p.marca, p.modelo, p.nombre, p.especificaciones,
        pv.nombre as proveedor,
        v.tipo,
-       case when cfg.margen_porcentaje is null then null::numeric(12,2)
+       case when v.precio_venta is not null then v.precio_venta
+            when cfg.margen_porcentaje is null then null::numeric(12,2)
             else round(v.precio * (1 + cfg.margen_porcentaje / 100), 2)::numeric(12,2) end as precio,
        v.moneda, v.incluye_iva,
        v.vigente_desde, v.vigente_hasta,
@@ -70,7 +71,8 @@ select v.id as precio_id,
        case when public.mp_es_admin() then v.documento_id else null end as documento_id,
        v.precio = min(v.precio) over (partition by v.producto_id, v.moneda) as es_mejor_precio,
        case when public.mp_es_admin() then v.precio else null end as costo_compra,
-       cfg.margen_porcentaje is not null as precio_configurado
+       (v.precio_venta is not null or cfg.margen_porcentaje is not null) as precio_configurado,
+       p.descripcion
 from public.precios_vigentes v
 cross join public.configuracion_instalaciones cfg
 join public.productos p on p.id = v.producto_id
@@ -86,7 +88,8 @@ select pr.id as precio_id,
        p.marca, p.modelo, p.nombre,
        pv.nombre as proveedor,
        pr.tipo,
-       case when cfg.margen_porcentaje is null then null
+       case when pr.precio_venta is not null then pr.precio_venta
+            when cfg.margen_porcentaje is null then null
             else round(pr.precio * (1 + cfg.margen_porcentaje / 100), 2) end as precio,
        pr.moneda, pr.incluye_iva,
        pr.vigente_desde, pr.vigente_hasta,
@@ -94,7 +97,7 @@ select pr.id as precio_id,
        pr.condiciones,
        case when public.mp_es_admin() then pr.documento_id else null end as documento_id,
        case when public.mp_es_admin() then pr.precio else null end as costo_compra,
-       cfg.margen_porcentaje is not null as precio_configurado
+       (pr.precio_venta is not null or cfg.margen_porcentaje is not null) as precio_configurado
 from public.precios pr
 cross join public.configuracion_instalaciones cfg
 join public.productos p on p.id = pr.producto_id
