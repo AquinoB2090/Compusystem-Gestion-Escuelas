@@ -70,7 +70,6 @@ create table if not exists public.instalaciones_equipos (
   ubicacion text not null default '',
   fecha_instalacion date,
   activo boolean not null default true,
-  periodo_mantenimiento_meses integer not null default 6 check (periodo_mantenimiento_meses between 1 and 36),
   ultimo_mantenimiento date,
   proximo_mantenimiento date,
   notas text not null default '',

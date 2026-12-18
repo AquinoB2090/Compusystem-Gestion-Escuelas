@@ -11,8 +11,8 @@ const money = (value: number, currency: 'GTQ' | 'USD') => new Intl.NumberFormat(
 
 export default function InstallationReports({ orders, items, services, devices, profiles }: { orders: Order[]; items: Item[]; services: Service[]; devices: Device[]; profiles: Profile[] }) {
   const [from, setFrom] = useState(''); const [to, setTo] = useState(''); const [orderFilter, setOrderFilter] = useState(''); const [technician, setTechnician] = useState(''); const [type, setType] = useState(''); const [discountUser, setDiscountUser] = useState('');
-  const technicianList = [...new Set([...orders.map((order) => order.tecnico), ...services.map((service) => service.tecnico)].filter(Boolean))].sort();
-  const matchingOrders = orders.filter((order) => (!from || order.fecha_inicio.slice(0,10) >= from) && (!to || order.fecha_inicio.slice(0,10) <= to) && (!orderFilter || `${order.numero} ${order.nombre_cliente}`.toLocaleLowerCase('es-GT').includes(orderFilter.trim().toLocaleLowerCase('es-GT'))) && (!technician || order.tecnico.split(',').map((name) => name.trim()).includes(technician) || services.some((service) => service.orden_id === order.id && service.tecnico === technician)));
+  const technicianList = [...new Set(orders.map((order) => order.tecnico).filter(Boolean))].sort();
+  const matchingOrders = orders.filter((order) => (!from || order.fecha_inicio.slice(0,10) >= from) && (!to || order.fecha_inicio.slice(0,10) <= to) && (!orderFilter || `${order.numero} ${order.nombre_cliente}`.toLocaleLowerCase('es-GT').includes(orderFilter.trim().toLocaleLowerCase('es-GT'))) && (!technician || order.tecnico === technician));
   const ids = new Set(matchingOrders.map((order) => order.id)); const byOrder = new Map(orders.map((order) => [order.id, order]));
   const absorbed = items.filter((item) => item.asumido_por === 'empresa' && ids.has(item.orden_id));
   const serviceRows = services.filter((row) => ids.has(row.orden_id) && (!type || row.tipo_servicio === type));
