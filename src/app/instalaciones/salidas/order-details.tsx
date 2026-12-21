@@ -144,7 +144,7 @@ export default function OrderDetails({ order }: { order: Order }) {
 
   async function addEquipment() {
     const equipoId = Number(equipmentToAdd); if (!equipoId) return;
-    const { error: insertError } = await supabase.from('instalaciones_orden_equipos').insert({ orden_id: order.id, equipo_id: equipoId });
+    const { error: insertError } = await supabase.from('instalaciones_orden_equipos').insert({ orden_id: order.id, equipo_id: equipoId, estado: 'realizado' });
     if (insertError) { setError(insertError.code === '23505' ? 'Ese equipo ya está agregado a esta orden.' : 'No se pudo agregar el equipo.'); return; }
     setEquipmentToAdd(''); await load();
   }
@@ -153,7 +153,7 @@ export default function OrderDetails({ order }: { order: Order }) {
     event.preventDefault(); setError(''); setBusy(true);
     const { data, error: insertError } = await supabase.from('instalaciones_equipos').insert({ cliente: order.nombre_cliente, ...newEquipment, capacidad_btu: newEquipment.capacidad_btu ? Number(newEquipment.capacidad_btu) : null, fecha_instalacion: newEquipment.fecha_instalacion || currentDateInput() }).select('id').single();
     if (insertError || !data) { setError(insertError?.message || 'No se pudo registrar el equipo.'); setBusy(false); return; }
-    const { error: attachError } = await supabase.from('instalaciones_orden_equipos').insert({ orden_id: order.id, equipo_id: data.id });
+    const { error: attachError } = await supabase.from('instalaciones_orden_equipos').insert({ orden_id: order.id, equipo_id: data.id, estado: 'realizado' });
     if (attachError) { setError(`Equipo creado, pero no quedó en la orden: ${attachError.message}`); setBusy(false); await load(); return; }
     setNewEquipment({ alias: '', marca: '', modelo: '', numero_serie: '', capacidad_btu: '', ubicacion: '', fecha_instalacion: currentDateInput() }); setRegisterEquipment(false); setNotice('Equipo registrado y agregado a la orden.'); await load(); setBusy(false);
   }
