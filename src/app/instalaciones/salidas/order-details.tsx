@@ -213,23 +213,6 @@ export default function OrderDetails({ order }: { order: Order }) {
       return atY + 7;
     };
 
-    y = sectionTitle('Descripción del trabajo', y);
-    pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9); pdf.setTextColor(50, 55, 65);
-    const request = pdf.splitTextToSize(order.descripcion_solicitud || 'Sin descripción registrada.', contentW);
-    y = ensureSpace(request.length * 4.5 + 6, y);
-    pdf.text(request, margin, y);
-    y += request.length * 4.5 + 2;
-
-    if (order.trabajo_realizado?.trim()) {
-      y = ensureSpace(16, y);
-      pdf.setFont('helvetica', 'bold'); pdf.setFontSize(9); pdf.setTextColor(35, 44, 69);
-      pdf.text('Trabajo realizado', margin, y); y += 5;
-      pdf.setFont('helvetica', 'normal'); pdf.setTextColor(50, 55, 65);
-      const work = pdf.splitTextToSize(order.trabajo_realizado, contentW);
-      y = ensureSpace(work.length * 4.5 + 4, y);
-      pdf.text(work, margin, y);
-      y += work.length * 4.5 + 2;
-    }
     y += 4;
 
     // Equipment/services
@@ -253,53 +236,37 @@ export default function OrderDetails({ order }: { order: Order }) {
       y = ((pdf as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y) + 8;
     }
 
-    // Quotes
-    if (linkedQuotes.length) {
-      y = ensureSpace(20, y);
-      y = sectionTitle('Cotizaciones', y);
-      autoTable(pdf, {
-        startY: y,
-        head: [['No. cotización', 'Detalle', 'Total']],
-        body: linkedQuotes.map((q) => [
-          q.numero,
-          q.articulos?.length ? `${q.articulos.length} artículo(s)` : '—',
-          money(Number(q.total), q.moneda),
-        ]),
-        styles: { fontSize: 8, cellPadding: 2, textColor: [50, 55, 65] },
-        headStyles: { fillColor: [35, 44, 69], textColor: [255, 255, 255], fontStyle: 'bold' },
-        alternateRowStyles: { fillColor: [248, 249, 251] },
-        margin: { left: margin, right: margin },
-        columnStyles: { 2: { halign: 'right' } },
-      });
-      y = ((pdf as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y) + 8;
-    }
-
-    // Items
+    // Show itemized quote lines when a quote exists; otherwise show completed work and its cost.
     y = ensureSpace(20, y);
-    y = sectionTitle('Artículos y costos', y);
-    if (visibleItems.length) {
-      autoTable(pdf, {
-        startY: y,
-        head: [['Descripción', 'Origen', 'Cant.', 'Unidad', 'Precio unit.', 'Importe']],
-        body: visibleItems.map((item) => [
-          item.descripcion + (item.asumido_por === 'empresa' ? ' (descuento empresa)' : ''),
-          item.cotizacion_id ? (quotes.find((q) => q.id === item.cotizacion_id)?.numero || 'Cotización') : 'Manual',
-          String(item.cantidad),
-          item.unidad,
-          money(Number(item.costo_unitario), item.moneda),
-          money(Number(item.cantidad) * Number(item.costo_unitario), item.moneda),
-        ]),
-        styles: { fontSize: 8, cellPadding: 2, textColor: [50, 55, 65] },
-        headStyles: { fillColor: [35, 44, 69], textColor: [255, 255, 255], fontStyle: 'bold' },
-        alternateRowStyles: { fillColor: [248, 249, 251] },
-        margin: { left: margin, right: margin },
-        columnStyles: { 2: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } },
-      });
-      y = ((pdf as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y) + 6;
-    } else {
-      pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9); pdf.setTextColor(100, 110, 125);
-      pdf.text('No hay artículos registrados.', margin, y); y += 8;
-    }
+    y = sectionTitle('Detalle del trabajo y costos', y);
+    const itemizedRows = visibleItems.map((item) => [
+      item.descripcion + (item.asumido_por === 'empresa' ? ' (descuento empresa)' : ''),
+      String(item.cantidad),
+      item.unidad,
+      money(Number(item.costo_unitario), item.moneda),
+      money(Number(item.cantidad) * Number(item.costo_unitario), item.moneda),
+    ]);
+    const quoteRows = linkedQuotes.flatMap((quote) => (quote.articulos || []).map((article) => {
+      const quantity = Number(article.quantity) || 0;
+      const unitPrice = Number(article.precio_final ?? article.unit_price) || 0;
+      return [article.descripcion, String(quantity), 'unidad', money(unitPrice, quote.moneda), money(quantity * unitPrice, quote.moneda)];
+    }));
+    const workCurrency = totals.some((row) => row.currency === 'GTQ') ? 'GTQ' : totals[0]?.currency || 'GTQ';
+    const workCost = Number(order.cobrado ?? totals.find((row) => row.currency === workCurrency)?.total ?? 0);
+    const tableRows = linkedQuotes.length
+      ? (itemizedRows.length ? itemizedRows : quoteRows)
+      : [[order.trabajo_realizado?.trim() || 'Sin trabajo realizado registrado.', '', '', '', money(workCost, workCurrency)]];
+    autoTable(pdf, {
+      startY: y,
+      head: [['Trabajo / artículo', 'Cant.', 'Unidad', 'Costo unitario', 'Costo total']],
+      body: tableRows,
+      styles: { fontSize: 8, cellPadding: 2, textColor: [50, 55, 65] },
+      headStyles: { fillColor: [35, 44, 69], textColor: [255, 255, 255], fontStyle: 'bold' },
+      alternateRowStyles: { fillColor: [248, 249, 251] },
+      margin: { left: margin, right: margin },
+      columnStyles: { 1: { halign: 'right', cellWidth: 16 }, 2: { cellWidth: 20 }, 3: { halign: 'right', cellWidth: 33 }, 4: { halign: 'right', cellWidth: 33 } },
+    });
+    y = ((pdf as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y) + 6;
 
     // Totals
     y = ensureSpace(30, y);
