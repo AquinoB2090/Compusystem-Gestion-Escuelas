@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { FINANZAS_ORIGENES, validarPartidaDoble } from "../src/lib/finanzas";
 
@@ -32,4 +33,10 @@ test("rechaza partidas con importes inválidos", () => {
 
 test("los orígenes de Finanzas excluyen Taller", () => {
   assert.deepEqual(FINANZAS_ORIGENES, ["escuelas", "libreria", "instalacion", "manual"]);
+});
+
+test("la reserva de ahorro pertenece a capital y no a gastos", () => {
+  const migration = readFileSync("supabase/migrations/20261221120000_finanzas_fase1.sql", "utf8");
+  assert.match(migration, /\('3\.02','Reserva para ahorro','capital',\(select id from public\.finanzas_cuentas where codigo='3'\)\)/);
+  assert.doesNotMatch(migration, /Ahorro apartado','gasto'/);
 });

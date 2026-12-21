@@ -28,7 +28,7 @@ insert into public.finanzas_cuentas(codigo,nombre,tipo,cuenta_padre_id) values
  ('4.02','Otros ingresos','ingreso',(select id from public.finanzas_cuentas where codigo='4')),
  ('5.01','Costo de ventas','costo',(select id from public.finanzas_cuentas where codigo='5')),
  ('6.01','Gastos de operación','gasto',(select id from public.finanzas_cuentas where codigo='6')),
- ('6.02','Ahorro apartado','gasto',(select id from public.finanzas_cuentas where codigo='6'))
+ ('3.02','Reserva para ahorro','capital',(select id from public.finanzas_cuentas where codigo='3'))
 on conflict (codigo) do nothing;
 
 create table public.finanzas_periodos (

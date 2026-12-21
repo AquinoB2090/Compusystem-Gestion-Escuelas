@@ -12,6 +12,7 @@ No se encontró `PLAN.md` en el worktree ni entre los archivos versionados. Las 
 - GTQ es la única moneda de estos objetos. Los orígenes permitidos son `escuelas`, `libreria`, `instalacion` y `manual`; `(origen_modulo, origen_id)` es único.
 - El catálogo semilla es un punto de partida no fiscal. La selección y presentación de cuentas, la política contable y cualquier tratamiento de IVA/ISR requieren validación de contador colegiado antes de producción.
 - La configuración comienza con ahorro de 20 % y marco `NIIF para las PYMES`. El ahorro debe calcularse sobre utilidad neta; este esquema registra el porcentaje y apartados, pero no calcula utilidad ni mueve fondos automáticamente.
+- La semilla ubica `Reserva para ahorro` (3.02) bajo Capital, no como gasto: separar utilidad neta para ahorro no debe reducir el resultado del periodo como un gasto operativo. La denominación/presentación final de esta reserva queda sujeta a validación del contador colegiado.
 - Los asientos borrador solo pasan a contabilizados por RPC cuando pertenecen a un periodo abierto, tienen dos o más partidas y cuadran en centavos. Los asientos y partidas contabilizados no se editan; se genera un asiento inverso con referencia y motivo.
 - Libro Mayor y Balance de Saldos son vistas de asientos contabilizados y no admiten escritura.
 - Lecturas disponibles solo para perfiles activos `admin`; altas/cambios deben ocurrir desde servidor/RPC con sesión autenticada. Las funciones de publicar/revertir vuelven a verificar el rol. No se habilita escritura directa de tablas a clientes.
