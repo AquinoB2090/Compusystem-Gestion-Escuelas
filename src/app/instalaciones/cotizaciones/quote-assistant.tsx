@@ -330,8 +330,7 @@ export default function QuoteAssistant({ salesperson, role }: { salesperson: str
         pdf.setFont('helvetica', 'bold'); pdf.setFontSize(10); pdf.setTextColor(32, 39, 71);
         const groupSubtotal = totalFor(group.items);
         pdf.text(`Subtotal: ${money(groupSubtotal, group.items[0].moneda)}`, 196, y, { align: 'right' }); y += 5;
-        pdf.text(`Descuento: − ${money(discountFor(groupSubtotal), group.items[0].moneda)}`, 196, y, { align: 'right' }); y += 5;
-        pdf.text(`Impuesto (${Math.max(0, Number(taxRate) || 0)}%): ${money(taxFor(groupSubtotal), group.items[0].moneda)}`, 196, y, { align: 'right' }); y += 5;
+        pdf.text(`Descuento: - ${money(discountFor(groupSubtotal), group.items[0].moneda)}`, 196, y, { align: 'right' }); y += 5;
         pdf.setFont('helvetica', 'bold');
         pdf.text(`${hasAlternatives ? `Total ${group.label}` : 'Total'}: ${money(finalFor(group.items), group.items[0].moneda)}`, 196, y, { align: 'right' });
         pdf.setFont('helvetica', 'normal');
