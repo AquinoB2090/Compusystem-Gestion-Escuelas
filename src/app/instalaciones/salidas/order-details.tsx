@@ -253,9 +253,10 @@ export default function OrderDetails({ order }: { order: Order }) {
     }));
     const workCurrency = totals.some((row) => row.currency === 'GTQ') ? 'GTQ' : totals[0]?.currency || 'GTQ';
     const workCost = Number(order.cobrado ?? totals.find((row) => row.currency === workCurrency)?.total ?? 0);
+    const workRow = [order.trabajo_realizado?.trim() || 'Sin trabajo realizado registrado.', '', '', '', money(workCost, workCurrency)];
     const tableRows = linkedQuotes.length
       ? (itemizedRows.length ? itemizedRows : quoteRows)
-      : [[order.trabajo_realizado?.trim() || 'Sin trabajo realizado registrado.', '', '', '', money(workCost, workCurrency)]];
+      : [workRow, ...itemizedRows];
     autoTable(pdf, {
       startY: y,
       head: [['Trabajo / artículo', 'Cant.', 'Unidad', 'Costo unitario', 'Costo total']],
@@ -294,16 +295,6 @@ export default function OrderDetails({ order }: { order: Order }) {
       pdf.setFont('helvetica', 'normal'); pdf.setFontSize(8); pdf.setTextColor(100, 110, 125);
       pdf.text('Se aplicó un descuento a esta orden.', margin, y);
       y += 6;
-    }
-
-    if (order.estado === 'finalizada' || order.cobrado != null) {
-      y = ensureSpace(18, y + 2);
-      pdf.setFont('helvetica', 'bold'); pdf.setFontSize(9); pdf.setTextColor(35, 44, 69);
-      pdf.text('Resumen de cobro', margin, y); y += 5;
-      pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9); pdf.setTextColor(50, 55, 65);
-      const cobroLine = [`Cobrado: ${money(Number(order.cobrado || 0), 'GTQ')}`, order.factura ? `Descuento factura (5%): ${money(Number(order.descuento_factura || 0), 'GTQ')}` : null, order.invertido != null ? `Inversión: ${money(Number(order.invertido || 0), 'GTQ')}` : null, order.ganancia != null ? `Ganancia: ${money(Number(order.ganancia || 0), 'GTQ')}` : null].filter(Boolean).join('   ·   ');
-      pdf.text(cobroLine, margin, y);
-      y += 8;
     }
 
     if (order.notas?.trim()) {
