@@ -275,7 +275,7 @@ export default function OrderDetails({ order }: { order: Order }) {
       const charged = currency === 'GTQ' ? Number(order.cobrado || 0) : 0;
       const sumatoria = (standalone?.subtotal || 0) + quoteTotal;
       const subtotal = sumatoria + charged;
-      const discountAmount = standalone?.discountAmount || 0;
+      const discountAmount = companyDiscountItems.filter((item) => item.moneda === currency).reduce((sum, item) => sum + Number(item.cantidad) * Number(item.costo_unitario), 0);
       return { currency, sumatoria, subtotal, discountAmount, charged, total: Math.max(0, subtotal - discountAmount) };
     });
     const workCurrency = finalTotals.some((row) => row.currency === 'GTQ') ? 'GTQ' : finalTotals[0].currency;
