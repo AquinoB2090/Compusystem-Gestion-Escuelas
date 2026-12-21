@@ -106,7 +106,7 @@ export default function EquipmentManager({ initialEquipment }: { initialEquipmen
         {editing && <button type="button" className="outing-cancel-button" onClick={resetForm}>Cancelar edición</button>}
       </div>
       <form className="equipment-form" onSubmit={(event) => void save(event)}>
-        <label>Nombre<input maxLength={120} value={form.alias} onChange={(event) => setForm({ ...form, alias: event.target.value })} required /></label>
+        <label>Nombre<input maxLength={120} value={form.alias} onChange={(event) => setForm({ ...form, alias: event.target.value })} /></label>
         <label>N?mero de serie<input maxLength={120} value={form.numero_serie} onChange={(event) => setForm({ ...form, numero_serie: event.target.value })} /></label>
         <label>Ubicaci?n<input maxLength={180} value={form.ubicacion} onChange={(event) => setForm({ ...form, ubicacion: event.target.value })} /></label>
         {error && <div className="equipment-wide outing-form-message outing-form-error" role="alert">{error}</div>}
