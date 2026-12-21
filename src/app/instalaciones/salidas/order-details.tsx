@@ -251,8 +251,20 @@ export default function OrderDetails({ order }: { order: Order }) {
       const unitPrice = Number(article.precio_final ?? article.unit_price) || 0;
       return [article.descripcion, String(quantity), 'unidad', money(unitPrice, quote.moneda), money(quantity * unitPrice, quote.moneda)];
     }));
-    const workCurrency = totals.some((row) => row.currency === 'GTQ') ? 'GTQ' : totals[0]?.currency || 'GTQ';
-    const workCost = Number(order.cobrado ?? totals.find((row) => row.currency === workCurrency)?.total ?? 0);
+    const totalCurrencies = [...new Set([
+      ...totals.map((row) => row.currency),
+      ...linkedQuotes.map((quote) => quote.moneda),
+      ...(order.cobrado != null ? ['GTQ' as const] : []),
+    ])];
+    if (!totalCurrencies.length) totalCurrencies.push('GTQ');
+    const finalTotals = totalCurrencies.map((currency) => {
+      const itemTotal = totals.find((row) => row.currency === currency)?.total || 0;
+      const quoteTotal = linkedQuotes.filter((quote) => quote.moneda === currency).reduce((sum, quote) => sum + Number(quote.total || 0), 0);
+      const charged = currency === 'GTQ' ? Number(order.cobrado || 0) : 0;
+      return { currency, itemTotal, quoteTotal, charged, total: itemTotal + quoteTotal + charged };
+    });
+    const workCurrency = finalTotals.some((row) => row.currency === 'GTQ') ? 'GTQ' : finalTotals[0].currency;
+    const workCost = finalTotals.find((row) => row.currency === workCurrency)?.total || 0;
     const workRow = [order.trabajo_realizado?.trim() || 'Sin trabajo realizado registrado.', '', '', '', money(workCost, workCurrency)];
     const tableRows = linkedQuotes.length
       ? (itemizedRows.length ? itemizedRows : quoteRows)
@@ -269,18 +281,26 @@ export default function OrderDetails({ order }: { order: Order }) {
     });
     y = ((pdf as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y) + 6;
 
-    // Totals
+    // Final price includes items, collected amount, and linked quotes.
     y = ensureSpace(30, y);
     const totalsX = pageW - margin - 70;
-    for (const row of totals) {
+    for (const row of finalTotals) {
+      const itemSubtotal = totals.find((item) => item.currency === row.currency)?.subtotal || 0;
+      const itemDiscount = totals.find((item) => item.currency === row.currency)?.discountAmount || 0;
       pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9); pdf.setTextColor(50, 55, 65);
-      pdf.text(`Subtotal (${row.currency})`, totalsX, y); pdf.text(money(row.subtotal, row.currency), pageW - margin, y, { align: 'right' }); y += 6;
-      if (row.discountAmount > 0) {
-        pdf.text('Descuento', totalsX, y); pdf.text(`- ${money(row.discountAmount, row.currency)}`, pageW - margin, y, { align: 'right' }); y += 6;
+      pdf.text('Artículos', totalsX, y); pdf.text(money(itemSubtotal, row.currency), pageW - margin, y, { align: 'right' }); y += 6;
+      if (itemDiscount > 0) {
+        pdf.text('Descuento empresa', totalsX, y); pdf.text('- ' + money(itemDiscount, row.currency), pageW - margin, y, { align: 'right' }); y += 6;
+      }
+      if (row.quoteTotal > 0) {
+        pdf.text('Cotizaciones', totalsX, y); pdf.text(money(row.quoteTotal, row.currency), pageW - margin, y, { align: 'right' }); y += 6;
+      }
+      if (row.currency === 'GTQ' && order.cobrado != null) {
+        pdf.text('Cobrado', totalsX, y); pdf.text(money(row.charged, row.currency), pageW - margin, y, { align: 'right' }); y += 6;
       }
       pdf.setDrawColor(200, 205, 212); pdf.line(totalsX, y - 2, pageW - margin, y - 2);
       pdf.setFont('helvetica', 'bold'); pdf.setFontSize(11); pdf.setTextColor(35, 44, 69);
-      pdf.text(`Total (${row.currency})`, totalsX, y + 3); pdf.text(money(row.total, row.currency), pageW - margin, y + 3, { align: 'right' });
+      pdf.text('Precio final (' + row.currency + ')', totalsX, y + 3); pdf.text(money(row.total, row.currency), pageW - margin, y + 3, { align: 'right' });
       y += 12;
     }
 
