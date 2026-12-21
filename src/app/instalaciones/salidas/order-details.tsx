@@ -270,10 +270,13 @@ export default function OrderDetails({ order }: { order: Order }) {
     ])];
     if (!totalCurrencies.length) totalCurrencies.push('GTQ');
     const finalTotals = totalCurrencies.map((currency) => {
-      const itemTotal = standaloneTotals.find((row) => row.currency === currency)?.total || 0;
+      const standalone = standaloneTotals.find((row) => row.currency === currency);
       const quoteTotal = linkedQuotes.filter((quote) => quote.moneda === currency).reduce((sum, quote) => sum + Number(quote.total || 0), 0);
       const charged = currency === 'GTQ' ? Number(order.cobrado || 0) : 0;
-      return { currency, itemTotal, quoteTotal, charged, total: itemTotal + quoteTotal + charged };
+      const sumatoria = (standalone?.subtotal || 0) + quoteTotal;
+      const subtotal = sumatoria + charged;
+      const discountAmount = standalone?.discountAmount || 0;
+      return { currency, sumatoria, subtotal, discountAmount, charged, total: Math.max(0, subtotal - discountAmount) };
     });
     const workCurrency = finalTotals.some((row) => row.currency === 'GTQ') ? 'GTQ' : finalTotals[0].currency;
     const workCost = finalTotals.find((row) => row.currency === workCurrency)?.total || 0;
@@ -294,26 +297,17 @@ export default function OrderDetails({ order }: { order: Order }) {
     });
     y = ((pdf as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y) + 6;
 
-    // Final price includes items, collected amount, and linked quotes.
-    y = ensureSpace(30, y);
+    // Customer-facing price summary.
     const totalsX = pageW - margin - 70;
     for (const row of finalTotals) {
-      const itemSubtotal = standaloneTotals.find((item) => item.currency === row.currency)?.subtotal || 0;
-      const itemDiscount = standaloneTotals.find((item) => item.currency === row.currency)?.discountAmount || 0;
+      y = ensureSpace(30, y);
       pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9); pdf.setTextColor(50, 55, 65);
-      pdf.text('Artículos', totalsX, y); pdf.text(money(itemSubtotal, row.currency), pageW - margin, y, { align: 'right' }); y += 6;
-      if (itemDiscount > 0) {
-        pdf.text('Descuento empresa', totalsX, y); pdf.text('- ' + money(itemDiscount, row.currency), pageW - margin, y, { align: 'right' }); y += 6;
-      }
-      if (row.quoteTotal > 0) {
-        pdf.text('Cotizaciones', totalsX, y); pdf.text(money(row.quoteTotal, row.currency), pageW - margin, y, { align: 'right' }); y += 6;
-      }
-      if (row.currency === 'GTQ' && order.cobrado != null) {
-        pdf.text('Cobrado', totalsX, y); pdf.text(money(row.charged, row.currency), pageW - margin, y, { align: 'right' }); y += 6;
-      }
+      pdf.text('Sumatoria', totalsX, y); pdf.text(money(row.sumatoria, row.currency), pageW - margin, y, { align: 'right' }); y += 6;
+      pdf.text('Subtotal', totalsX, y); pdf.text(money(row.subtotal, row.currency), pageW - margin, y, { align: 'right' }); y += 6;
+      pdf.text('Descuento', totalsX, y); pdf.text('- ' + money(row.discountAmount, row.currency), pageW - margin, y, { align: 'right' }); y += 6;
       pdf.setDrawColor(200, 205, 212); pdf.line(totalsX, y - 2, pageW - margin, y - 2);
       pdf.setFont('helvetica', 'bold'); pdf.setFontSize(11); pdf.setTextColor(35, 44, 69);
-      pdf.text('Precio final (' + row.currency + ')', totalsX, y + 3); pdf.text(money(row.total, row.currency), pageW - margin, y + 3, { align: 'right' });
+      pdf.text('Total a pagar (' + row.currency + ')', totalsX, y + 3); pdf.text(money(row.total, row.currency), pageW - margin, y + 3, { align: 'right' });
       y += 12;
     }
 

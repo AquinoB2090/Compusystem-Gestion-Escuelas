@@ -111,7 +111,7 @@ export default function PricesCatalog({ role }: { role: 'admin' | 'ventas' }) {
         body: JSON.stringify({
           nombre: form.get('nombre'),
           precio_compra: form.get('precio_compra'),
-          precio_venta: form.get('precio_venta'),
+          porcentaje_ganancia: form.get('porcentaje_ganancia'),
         }),
       });
     } catch {
@@ -188,7 +188,7 @@ export default function PricesCatalog({ role }: { role: 'admin' | 'ventas' }) {
     {manualOpen && <section className="price-manual-panel" aria-label="Alta de producto directo al catálogo"><div className="price-manual-heading"><div><span className="installation-eyebrow">ALTA DIRECTA</span><h2>Agregar producto al catálogo</h2><p>Este producto se publicará de inmediato y no pasará por revisión.</p></div><button className="price-modal-close" type="button" aria-label="Cerrar formulario" onClick={() => setManualOpen(false)}>×</button></div><form className="price-manual-form" onSubmit={addManualPrice}>
       <label className="price-manual-wide">Nombre<input name="nombre" required maxLength={1000} placeholder="Marca, modelo y descripción del producto" /></label>
       <label>Precio de compra (Q)<input name="precio_compra" type="number" min="0" max="10000000" step="0.01" required placeholder="0.00" /></label>
-      <label>Precio de venta (Q)<input name="precio_venta" type="number" min="0" max="10000000" step="0.01" required placeholder="0.00" /></label>
+      <label>Porcentaje de ganancia (%)<input name="porcentaje_ganancia" type="number" min="0" max="9999" step="0.01" required defaultValue="30" /></label><small className="price-manual-wide">El precio de venta se calcula usando el precio de compra y este porcentaje.</small>
       <div className="price-manual-actions"><button type="button" className="review-secondary" onClick={() => setManualOpen(false)}>Cancelar</button><button className="review-approve" type="submit" disabled={manualBusy}>{manualBusy ? 'Guardando…' : 'Agregar al catálogo'}</button></div>
     </form></section>}
     {quoteNotice && <p className="price-draft-notice" role="status">{quoteNotice}</p>}

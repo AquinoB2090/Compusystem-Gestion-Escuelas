@@ -17,11 +17,13 @@ export async function POST(request: Request) {
 
   const nombre = text(body.nombre, 1000);
   const precioCompra = Number(body.precio_compra);
-  const precioVenta = Number(body.precio_venta);
+  const porcentajeGanancia = Number(body.porcentaje_ganancia);
+  const precioVenta = Math.round(precioCompra * (1 + porcentajeGanancia / 100) * 100) / 100;
 
   if (!nombre || !Number.isFinite(precioCompra) || precioCompra < 0 || precioCompra > 10_000_000
+    || !Number.isFinite(porcentajeGanancia) || porcentajeGanancia < 0 || porcentajeGanancia > 9999
     || !Number.isFinite(precioVenta) || precioVenta < 0 || precioVenta > 10_000_000) {
-    return NextResponse.json({ error: 'Ingresa el nombre, el precio de compra y el precio de venta.' }, { status: 400 });
+    return NextResponse.json({ error: 'Ingresa el nombre, el precio de compra y un porcentaje de ganancia v\u00e1lido.' }, { status: 400 });
   }
 
   const { data: categories, error: categoryError } = await admin.db.from('categorias').select('id,nombre').order('id');

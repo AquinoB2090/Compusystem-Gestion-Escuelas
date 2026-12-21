@@ -97,7 +97,12 @@ export default function QuoteAssistant({ salesperson, role }: { salesperson: str
   }));
   const hasAlternatives = groups.length > 1 && groups.some((group) => group.label !== 'Cotización');
   const marginKey = (item: QuoteItem) => `${item.precio_id}|${item.option_group ?? ''}`;
-  const marginFor = (item: QuoteItem) => Math.min(9999, Math.max(0, Number(margins[marginKey(item)] ?? 30) || 0));
+  const marginFor = (item: QuoteItem) => {
+    const inferred = item.purchase_price != null && item.purchase_price > 0
+      ? Math.max(0, (item.unit_price / item.purchase_price - 1) * 100)
+      : 30;
+    return Math.min(9999, Math.max(0, Number(margins[marginKey(item)] ?? inferred) || 0));
+  };
   const priceWithMargin = (item: QuoteItem) => {
     const cost = item.purchase_price != null ? item.purchase_price : item.unit_price / 1.3;
     return Math.round(cost * (1 + marginFor(item) / 100) * 100) / 100;
