@@ -106,16 +106,11 @@ export default function EquipmentManager({ initialEquipment }: { initialEquipmen
         {editing && <button type="button" className="outing-cancel-button" onClick={resetForm}>Cancelar edición</button>}
       </div>
       <form className="equipment-form" onSubmit={(event) => void save(event)}>
-        <label>Cliente<input maxLength={180} value={form.cliente} onChange={(event) => setForm({ ...form, cliente: event.target.value })} /></label>
-        <label>Alias<input maxLength={120} value={form.alias} onChange={(event) => setForm({ ...form, alias: event.target.value })} /></label>
-        <label>Marca<input maxLength={100} value={form.marca} onChange={(event) => setForm({ ...form, marca: event.target.value })} /></label>
-        <label>Modelo<input maxLength={100} value={form.modelo} onChange={(event) => setForm({ ...form, modelo: event.target.value })} /></label>
-        <label>Número de serie<input maxLength={120} value={form.numero_serie} onChange={(event) => setForm({ ...form, numero_serie: event.target.value })} /></label>
-        <label>Capacidad (BTU)<input type="number" min={1} step={1} value={form.capacidad_btu} onChange={(event) => setForm({ ...form, capacidad_btu: event.target.value })} /></label>
-        <label>Ubicación en el inmueble<input maxLength={180} value={form.ubicacion} onChange={(event) => setForm({ ...form, ubicacion: event.target.value })} /></label>
-        <label>Fecha de instalación<input type="date" value={form.fecha_instalacion} onChange={(event) => setForm({ ...form, fecha_instalacion: event.target.value })} /></label>
+        <label>Nombre<input maxLength={120} value={form.alias} onChange={(event) => setForm({ ...form, alias: event.target.value })} required /></label>
+        <label>N?mero de serie<input maxLength={120} value={form.numero_serie} onChange={(event) => setForm({ ...form, numero_serie: event.target.value })} /></label>
+        <label>Ubicaci?n<input maxLength={180} value={form.ubicacion} onChange={(event) => setForm({ ...form, ubicacion: event.target.value })} /></label>
         {error && <div className="equipment-wide outing-form-message outing-form-error" role="alert">{error}</div>}
-        <div className="equipment-wide equipment-actions"><button type="submit" className="installation-primary-link" disabled={busy}>{busy ? 'Guardando…' : editing ? 'Guardar cambios' : 'Registrar equipo'}</button></div>
+        <div className="equipment-wide equipment-actions"><button type="submit" className="installation-primary-link" disabled={busy}>{busy ? 'Guardando?' : editing ? 'Guardar cambios' : 'Registrar equipo'}</button></div>
       </form>
     </section>
     {notice && <div className="outing-form-message outing-form-success" role="status">{notice}</div>}

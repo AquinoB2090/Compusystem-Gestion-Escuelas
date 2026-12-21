@@ -5,10 +5,10 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { createClient } from '@/lib/supabase/client';
 
-type Order = { id: number; numero: string; nombre_cliente: string; lugar: string; estado: string; tecnico: string; fecha_inicio: string; fecha_fin: string | null; descripcion_solicitud: string; trabajo_realizado: string | null; notas: string; cotizacion_id?: number | null; orden_anterior_id?: number | null; orden_siguiente_id?: number | null; descuento_tipo: 'porcentaje' | 'monto' | null; descuento_valor: number; motivo_descuento: string };
+type Order = { id: number; numero: string; nombre_cliente: string; lugar: string; estado: string; fecha_inicio: string; fecha_fin: string | null; descripcion_solicitud: string; trabajo_realizado: string | null; notas: string; cotizacion_id?: number | null; orden_anterior_id?: number | null; orden_siguiente_id?: number | null; descuento_tipo: 'porcentaje' | 'monto' | null; descuento_valor: number; motivo_descuento: string };
 type Quote = { id: number; numero: string; cliente: string; total: number; moneda: 'GTQ' | 'USD'; articulos: Array<{ descripcion: string; quantity: number; precio_final?: number; unit_price: number }> };
 type Item = { id: number; cotizacion_id: number | null; descripcion: string; cantidad: number; unidad: string; costo_unitario: number; moneda: 'GTQ' | 'USD'; asumido_por: 'cliente' | 'empresa' };
-type OrderEquipment = { id: number; equipo_id: number; tipo_servicio: string; estado: 'realizado' | 'omitido' | null; motivo_omision: string; observaciones: string; repuestos: string; tecnico: string; instalaciones_equipos?: { codigo: string; alias: string; marca: string; modelo: string } | null };
+type OrderEquipment = { id: number; equipo_id: number; tipo_servicio: string; estado: 'realizado' | 'omitido' | null; motivo_omision: string; observaciones: string; repuestos: string; instalaciones_equipos?: { codigo: string; alias: string; marca: string; modelo: string } | null };
 type EquipmentOption = { id: number; codigo: string; alias: string; marca: string; modelo: string };
 type ChainEntry = { id: number; numero: string; estado: string; nombre_cliente: string; descripcion_solicitud: string; fecha_inicio: string; orden_anterior_id: number | null; orden_siguiente_id: number | null };
 const money = (amount: number, currency: 'GTQ' | 'USD') => new Intl.NumberFormat('es-GT', { style: 'currency', currency }).format(amount);
@@ -32,21 +32,18 @@ export default function OrderDetails({ order }: { order: Order }) {
   const [quoteToAdd, setQuoteToAdd] = useState('');
   const [form, setForm] = useState({ descripcion: '', cantidad: '1', unidad: 'unidad', costo_unitario: '', moneda: 'GTQ' as 'GTQ' | 'USD', asumido_por: 'cliente' as 'cliente' | 'empresa' });
   const [editingItemId, setEditingItemId] = useState<number | null>(null);
-  const [discount, setDiscount] = useState({ tipo: order.descuento_tipo || 'monto', valor: String(order.descuento_valor || ''), motivo: order.motivo_descuento || '' });
   const [hideCompanyCost, setHideCompanyCost] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const isClosed = order.estado === 'finalizada';
-  const linkedItems = items.filter((item) => item.asumido_por === 'cliente');
-  const companiesItems = items.filter((item) => item.asumido_por === 'empresa');
-  const currencies = [...new Set(linkedItems.map((item) => item.moneda))];
-  const subtotal = (currency: 'GTQ' | 'USD') => linkedItems.filter((item) => item.moneda === currency).reduce((sum, item) => sum + Number(item.cantidad) * Number(item.costo_unitario), 0);
+  const companyItems = items.filter((item) => item.asumido_por === 'empresa');
+  const currencies = [...new Set(items.map((item) => item.moneda))] as Array<'GTQ' | 'USD'>;
+  const sumBy = (source: Item[], currency: 'GTQ' | 'USD') => source.filter((item) => item.moneda === currency).reduce((sum, item) => sum + Number(item.cantidad) * Number(item.costo_unitario), 0);
   const totals = currencies.map((currency) => {
-    const sub = subtotal(currency);
-    const requested = Number(discount.valor) || 0;
-    const discountAmount = discount.tipo === 'porcentaje' ? sub * Math.min(100, requested) / 100 : currency === currencies[0] ? Math.min(sub, requested) : 0;
-    return { currency, subtotal: sub, discountAmount, total: Math.max(0, sub - discountAmount) };
+    const subtotal = sumBy(items, currency);
+    const discountAmount = sumBy(companyItems, currency);
+    return { currency, subtotal, discountAmount, total: Math.max(0, subtotal - discountAmount) };
   });
   const chainEntries = useMemo(() => {
     const byId = new Map(chain.map((entry) => [entry.id, entry]));
@@ -68,7 +65,7 @@ export default function OrderDetails({ order }: { order: Order }) {
       supabase.from('instalaciones_orden_items').select('id,cotizacion_id,descripcion,cantidad,unidad,costo_unitario,moneda,asumido_por').eq('orden_id', order.id).order('id'),
       supabase.from('instalaciones_cotizaciones').select('id,numero,cliente,total,moneda,articulos').order('creado_en', { ascending: false }),
       supabase.from('instalaciones_orden_cotizaciones').select('cotizacion_id').eq('orden_id', order.id),
-      supabase.from('instalaciones_orden_equipos').select('id,equipo_id,tipo_servicio,estado,motivo_omision,observaciones,repuestos,tecnico,instalaciones_equipos(codigo,alias,marca,modelo)').eq('orden_id', order.id),
+      supabase.from('instalaciones_orden_equipos').select('id,equipo_id,tipo_servicio,estado,motivo_omision,observaciones,repuestos,instalaciones_equipos(codigo,alias,marca,modelo)').eq('orden_id', order.id),
       supabase.from('instalaciones_equipos').select('id,codigo,alias,marca,modelo').eq('cliente', order.nombre_cliente).eq('activo', true),
       supabase.from('instalaciones_salidas').select('id,numero,estado,nombre_cliente,descripcion_solicitud,fecha_inicio,orden_anterior_id,orden_siguiente_id').order('fecha_inicio'),
       order.orden_anterior_id ? supabase.from('instalaciones_orden_equipos').select('id,motivo_omision,instalaciones_equipos(codigo,alias)').eq('orden_id', order.orden_anterior_id).eq('estado', 'omitido') : Promise.resolve({ data: [] }),
@@ -137,14 +134,11 @@ export default function OrderDetails({ order }: { order: Order }) {
 
   async function saveEquipmentService(event: FormEvent<HTMLFormElement>, service: OrderEquipment) {
     event.preventDefault(); const form = new FormData(event.currentTarget);
-    const state = String(form.get('estado') || '') as 'realizado' | 'omitido' | '';
     const reason = String(form.get('motivo_omision') || '').trim();
+    const state = String(form.get('estado') || '') as 'realizado' | 'omitido' | '';
     if (state === 'omitido' && !reason) { setError('El motivo es obligatorio al omitir un equipo.'); return; }
-    const { error: updateError } = await supabase.from('instalaciones_orden_equipos').update({ tipo_servicio: form.get('tipo_servicio'), estado: state || null, motivo_omision: reason, observaciones: String(form.get('observaciones') || '').trim(), repuestos: String(form.get('repuestos') || '').trim(), tecnico: String(form.get('tecnico') || '').trim() }).eq('id', service.id);
-    if (updateError) { setError('No se pudo actualizar el servicio del equipo.'); return; }
-    const technicians = [...new Set(orderEquipment.map((row) => row.id === service.id ? String(form.get('tecnico') || '').trim() : row.tecnico.trim()).filter(Boolean))];
-    const { error: orderUpdateError } = await supabase.from('instalaciones_salidas').update({ tecnico: technicians.join(', ') }).eq('id', order.id);
-    if (orderUpdateError) { setError('El servicio se guardó, pero no se pudo actualizar el filtro de técnicos de la orden.'); }
+    const { error: updateError } = await supabase.from('instalaciones_orden_equipos').update({ tipo_servicio: form.get('tipo_servicio'), estado: state || null, motivo_omision: reason, observaciones: String(form.get('observaciones') || '').trim(), repuestos: String(form.get('repuestos') || '').trim() }).eq('id', service.id);
+    if (updateError) { setError(updateError.message.includes('motivo') ? 'Si marcas un equipo como omitido, debes indicar el motivo.' : 'No se pudo actualizar el servicio del equipo.'); return; }
     await load(); setNotice('Servicio del equipo actualizado.');
   }
 
@@ -169,38 +163,199 @@ export default function OrderDetails({ order }: { order: Order }) {
     if (deleteError) setError('No se pudo quitar el equipo de la orden.'); else await load();
   }
 
-  async function applyDiscount(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setError('');
-    const max = totals[0]?.subtotal ?? 0;
-    const amount = discount.tipo === 'porcentaje' ? max * Number(discount.valor) / 100 : Number(discount.valor);
-    if (!discount.motivo.trim()) { setError('Escribe el motivo del descuento.'); return; }
-    if (amount < 0 || amount > max) { setError('El descuento no puede superar el total de los artículos cobrados.'); return; }
-    const { data: auth } = await supabase.auth.getUser();
-    const { error: updateError } = await supabase.from('instalaciones_salidas').update({ descuento_tipo: discount.tipo, descuento_valor: Number(discount.valor), motivo_descuento: discount.motivo.trim(), descuento_por: auth.user?.id ?? null }).eq('id', order.id);
-    if (updateError) { setError('No se pudo guardar el descuento.'); return; }
-    setNotice('Descuento guardado.');
-  }
 
   function downloadPdf() {
     const pdf = new jsPDF({ format: 'letter', unit: 'mm' });
-    pdf.setFont('helvetica', 'bold'); pdf.setFontSize(17); pdf.text('ORDEN DE TRABAJO', 14, 18);
-    pdf.setFont('helvetica', 'normal'); pdf.setFontSize(10); pdf.text(`${order.numero} · ${new Date(order.fecha_inicio).toLocaleDateString('es-GT')}`, 14, 25);
-    pdf.text(`Cliente: ${order.nombre_cliente || '—'}`, 14, 33); pdf.text(`Ubicación: ${order.lugar || '—'}`, 14, 39);
-    pdf.text(`Técnico: ${order.tecnico || '—'}`, 14, 45); pdf.text(`Estado: ${order.estado}`, 14, 51);
-    pdf.setFont('helvetica', 'bold'); pdf.text('Solicitado', 14, 61); pdf.setFont('helvetica', 'normal');
-    const request = pdf.splitTextToSize(order.descripcion_solicitud || 'Sin detalle de equipo', 180); pdf.text(request, 14, 67);
-    let startY = 73 + request.length * 5;
-    if (order.trabajo_realizado) { startY += 3; pdf.setFont('helvetica', 'bold'); pdf.text('Trabajo realizado', 14, startY); pdf.setFont('helvetica', 'normal'); const work = pdf.splitTextToSize(order.trabajo_realizado, 180); pdf.text(work, 14, startY + 6); startY += 7 + work.length * 5; }
-    if (orderEquipment.length) {
-      autoTable(pdf, { startY, head: [['Equipo', 'Servicio', 'Estado', 'Técnico', 'Observaciones / repuestos']], body: orderEquipment.map((row) => [`${row.instalaciones_equipos?.codigo || ''} ${row.instalaciones_equipos?.alias || ''}`, row.tipo_servicio, row.estado === 'omitido' ? `Omitido: ${row.motivo_omision}` : row.estado || 'Pendiente', row.tecnico || order.tecnico, [row.observaciones, row.repuestos ? `Repuestos: ${row.repuestos}` : ''].filter(Boolean).join(' · ')]), styles: { fontSize: 7 }, headStyles: { fillColor: [35, 44, 69] } });
-      startY = ((pdf as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? startY) + 7;
-    }
+    const pageW = pdf.internal.pageSize.getWidth();
+    const margin = 14;
+    const contentW = pageW - margin * 2;
+    const linkedQuotes = linked.map((id) => quotes.find((q) => q.id === id)).filter((q): q is Quote => Boolean(q));
     const visibleItems = items.filter((item) => !(hideCompanyCost && item.asumido_por === 'empresa'));
-    autoTable(pdf, { startY, head: [['Artículo', 'Origen', 'Cantidad', 'Unidad', 'Unitario', 'Asume']], body: visibleItems.map((item) => [item.descripcion, item.cotizacion_id ? quotes.find((quote) => quote.id === item.cotizacion_id)?.numero || 'Cotización' : 'Manual', String(item.cantidad), item.unidad, money(Number(item.costo_unitario), item.moneda), item.asumido_por === 'empresa' ? 'Empresa' : 'Cliente']), styles: { fontSize: 7 }, headStyles: { fillColor: [35, 44, 69] } });
-    let y = (pdf as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 80;
-    for (const row of totals) { y += 7; pdf.text(`Subtotal ${money(row.subtotal, row.currency)}`, 196, y, { align: 'right' }); y += 6; pdf.text(`Descuento − ${money(row.discountAmount, row.currency)}`, 196, y, { align: 'right' }); y += 6; pdf.setFont('helvetica', 'bold'); pdf.text(`Total ${money(row.total, row.currency)}`, 196, y, { align: 'right' }); pdf.setFont('helvetica', 'normal'); }
-    if (discount.motivo.trim()) { y += 7; pdf.text(pdf.splitTextToSize(`Motivo del descuento: ${discount.motivo}`, 180), 14, y); }
-    if (order.notas) { y += 10; pdf.text(pdf.splitTextToSize(`Notas: ${order.notas}`, 180), 14, y); }
+    const companyDiscountItems = items.filter((item) => item.asumido_por === 'empresa');
+
+    const ensureSpace = (needed: number, currentY: number) => {
+      if (currentY + needed > 265) { pdf.addPage(); return 20; }
+      return currentY;
+    };
+
+    // Header
+    pdf.setFillColor(35, 44, 69);
+    pdf.rect(0, 0, pageW, 28, 'F');
+    pdf.setTextColor(255, 255, 255);
+    pdf.setFont('helvetica', 'bold'); pdf.setFontSize(16); pdf.text('COMPUSYSTEM', margin, 12);
+    pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9); pdf.text('Instalaciones y servicios t?cnicos', margin, 18);
+    pdf.setFont('helvetica', 'bold'); pdf.setFontSize(14); pdf.text('ORDEN DE TRABAJO', pageW - margin, 12, { align: 'right' });
+    pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9); pdf.text(order.numero, pageW - margin, 18, { align: 'right' });
+    pdf.text(new Date(order.fecha_inicio).toLocaleDateString('es-GT', { year: 'numeric', month: 'long', day: 'numeric' }), pageW - margin, 23, { align: 'right' });
+
+    // Client / order info
+    pdf.setTextColor(35, 44, 69);
+    let y = 38;
+    pdf.setDrawColor(220, 224, 230);
+    pdf.setFillColor(248, 249, 251);
+    pdf.roundedRect(margin, y - 5, contentW, 24, 2, 2, 'FD');
+    pdf.setFont('helvetica', 'bold'); pdf.setFontSize(8); pdf.setTextColor(100, 110, 125);
+    pdf.text('CLIENTE', margin + 4, y);
+    pdf.text('UBICACI?N', margin + 90, y);
+    pdf.text('ESTADO', pageW - margin - 30, y);
+    pdf.setFont('helvetica', 'normal'); pdf.setFontSize(10); pdf.setTextColor(35, 44, 69);
+    pdf.text(pdf.splitTextToSize(order.nombre_cliente || '?', 80), margin + 4, y + 6);
+    pdf.text(pdf.splitTextToSize(order.lugar || '?', 65), margin + 90, y + 6);
+    pdf.text((order.estado || '?').replace('_', ' '), pageW - margin - 30, y + 6);
+    y += 28;
+
+    // Description
+    const sectionTitle = (title: string, atY: number) => {
+      pdf.setFont('helvetica', 'bold'); pdf.setFontSize(10); pdf.setTextColor(35, 44, 69);
+      pdf.text(title, margin, atY);
+      pdf.setDrawColor(35, 44, 69); pdf.setLineWidth(0.3);
+      pdf.line(margin, atY + 1.5, margin + contentW, atY + 1.5);
+      return atY + 7;
+    };
+
+    y = sectionTitle('Descripci?n del trabajo', y);
+    pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9); pdf.setTextColor(50, 55, 65);
+    const request = pdf.splitTextToSize(order.descripcion_solicitud || 'Sin descripci?n registrada.', contentW);
+    y = ensureSpace(request.length * 4.5 + 6, y);
+    pdf.text(request, margin, y);
+    y += request.length * 4.5 + 2;
+
+    if (order.trabajo_realizado?.trim()) {
+      y = ensureSpace(16, y);
+      pdf.setFont('helvetica', 'bold'); pdf.setFontSize(9); pdf.setTextColor(35, 44, 69);
+      pdf.text('Trabajo realizado', margin, y); y += 5;
+      pdf.setFont('helvetica', 'normal'); pdf.setTextColor(50, 55, 65);
+      const work = pdf.splitTextToSize(order.trabajo_realizado, contentW);
+      y = ensureSpace(work.length * 4.5 + 4, y);
+      pdf.text(work, margin, y);
+      y += work.length * 4.5 + 2;
+    }
+    y += 4;
+
+    // Equipment/services
+    if (orderEquipment.length) {
+      y = ensureSpace(20, y);
+      y = sectionTitle('Equipos y servicios', y);
+      autoTable(pdf, {
+        startY: y,
+        head: [['Equipo', 'Servicio', 'Estado', 'Observaciones']],
+        body: orderEquipment.map((row) => [
+          `${row.instalaciones_equipos?.codigo || ''} ${row.instalaciones_equipos?.alias || row.instalaciones_equipos?.marca || 'Equipo'}`.trim(),
+          row.tipo_servicio || '?',
+          row.estado === 'omitido' ? `Omitido: ${row.motivo_omision || '?'}` : row.estado === 'realizado' ? 'Realizado' : 'Pendiente',
+          [row.observaciones, row.repuestos ? `Repuestos: ${row.repuestos}` : ''].filter(Boolean).join(' ? ') || '?',
+        ]),
+        styles: { fontSize: 8, cellPadding: 2, textColor: [50, 55, 65] },
+        headStyles: { fillColor: [35, 44, 69], textColor: [255, 255, 255], fontStyle: 'bold' },
+        alternateRowStyles: { fillColor: [248, 249, 251] },
+        margin: { left: margin, right: margin },
+      });
+      y = ((pdf as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y) + 8;
+    }
+
+    // Quotes
+    if (linkedQuotes.length) {
+      y = ensureSpace(20, y);
+      y = sectionTitle('Cotizaciones', y);
+      autoTable(pdf, {
+        startY: y,
+        head: [['No. cotizaci?n', 'Detalle', 'Total']],
+        body: linkedQuotes.map((q) => [
+          q.numero,
+          q.articulos?.length ? `${q.articulos.length} art?culo(s)` : '?',
+          money(Number(q.total), q.moneda),
+        ]),
+        styles: { fontSize: 8, cellPadding: 2, textColor: [50, 55, 65] },
+        headStyles: { fillColor: [35, 44, 69], textColor: [255, 255, 255], fontStyle: 'bold' },
+        alternateRowStyles: { fillColor: [248, 249, 251] },
+        margin: { left: margin, right: margin },
+        columnStyles: { 2: { halign: 'right' } },
+      });
+      y = ((pdf as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y) + 8;
+    }
+
+    // Items
+    y = ensureSpace(20, y);
+    y = sectionTitle('Art?culos y costos', y);
+    if (visibleItems.length) {
+      autoTable(pdf, {
+        startY: y,
+        head: [['Descripci?n', 'Origen', 'Cant.', 'Unidad', 'Precio unit.', 'Importe']],
+        body: visibleItems.map((item) => [
+          item.descripcion,
+          item.cotizacion_id ? (quotes.find((q) => q.id === item.cotizacion_id)?.numero || 'Cotizaci?n') : 'Manual',
+          String(item.cantidad),
+          item.unidad,
+          hideCompanyCost && item.asumido_por === 'empresa' ? '?' : money(Number(item.costo_unitario), item.moneda),
+          hideCompanyCost && item.asumido_por === 'empresa' ? '?' : money(Number(item.cantidad) * Number(item.costo_unitario), item.moneda),
+        ]),
+        styles: { fontSize: 8, cellPadding: 2, textColor: [50, 55, 65] },
+        headStyles: { fillColor: [35, 44, 69], textColor: [255, 255, 255], fontStyle: 'bold' },
+        alternateRowStyles: { fillColor: [248, 249, 251] },
+        margin: { left: margin, right: margin },
+        columnStyles: { 2: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } },
+      });
+      y = ((pdf as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y) + 6;
+    } else {
+      pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9); pdf.setTextColor(100, 110, 125);
+      pdf.text('No hay art?culos registrados.', margin, y); y += 8;
+    }
+
+    // Totals
+    y = ensureSpace(30, y);
+    const totalsX = pageW - margin - 70;
+    for (const row of totals) {
+      pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9); pdf.setTextColor(50, 55, 65);
+      pdf.text(`Subtotal (${row.currency})`, totalsX, y); pdf.text(money(row.subtotal, row.currency), pageW - margin, y, { align: 'right' }); y += 6;
+      if (row.discountAmount > 0) {
+        pdf.text('Descuento', totalsX, y); pdf.text(`- ${money(row.discountAmount, row.currency)}`, pageW - margin, y, { align: 'right' }); y += 6;
+      }
+      pdf.setDrawColor(200, 205, 212); pdf.line(totalsX, y - 2, pageW - margin, y - 2);
+      pdf.setFont('helvetica', 'bold'); pdf.setFontSize(11); pdf.setTextColor(35, 44, 69);
+      pdf.text(`Total (${row.currency})`, totalsX, y + 3); pdf.text(money(row.total, row.currency), pageW - margin, y + 3, { align: 'right' });
+      y += 12;
+    }
+
+    if (companyDiscountItems.length && !hideCompanyCost) {
+      y = ensureSpace(10, y);
+      pdf.setFont('helvetica', 'normal'); pdf.setFontSize(8); pdf.setTextColor(100, 110, 125);
+      const discountNote = pdf.splitTextToSize(`Descuento aplicado por art?culos asumidos por la empresa: ${companyDiscountItems.map((item) => `${item.descripcion} (${money(Number(item.cantidad) * Number(item.costo_unitario), item.moneda)})`).join(' ? ')}`, contentW);
+      pdf.text(discountNote, margin, y);
+      y += discountNote.length * 4 + 2;
+    } else if (companyDiscountItems.length && hideCompanyCost) {
+      y = ensureSpace(8, y);
+      pdf.setFont('helvetica', 'normal'); pdf.setFontSize(8); pdf.setTextColor(100, 110, 125);
+      pdf.text('Se aplic? un descuento a esta orden.', margin, y);
+      y += 6;
+    }
+
+    if (order.notas?.trim()) {
+      y = ensureSpace(14, y);
+      pdf.setFont('helvetica', 'bold'); pdf.setFontSize(9); pdf.setTextColor(35, 44, 69);
+      pdf.text('Notas', margin, y); y += 5;
+      pdf.setFont('helvetica', 'normal'); pdf.setTextColor(50, 55, 65);
+      const notes = pdf.splitTextToSize(order.notas, contentW);
+      pdf.text(notes, margin, y);
+      y += notes.length * 4.5 + 4;
+    }
+
+    // Signature area
+    y = ensureSpace(28, y + 10);
+    pdf.setDrawColor(180, 185, 195);
+    pdf.line(margin, y + 14, margin + 70, y + 14);
+    pdf.line(pageW - margin - 70, y + 14, pageW - margin, y + 14);
+    pdf.setFont('helvetica', 'normal'); pdf.setFontSize(8); pdf.setTextColor(100, 110, 125);
+    pdf.text('Entregado por', margin, y + 19);
+    pdf.text('Recibido por (cliente)', pageW - margin - 70, y + 19);
+
+    // Footer
+    const pageCount = pdf.getNumberOfPages();
+    for (let i = 1; i <= pageCount; i++) {
+      pdf.setPage(i);
+      pdf.setFont('helvetica', 'normal'); pdf.setFontSize(7); pdf.setTextColor(150, 155, 165);
+      pdf.text(`Compusystem ? ${order.numero} ? P?gina ${i} de ${pageCount}`, pageW / 2, 273, { align: 'center' });
+    }
+
     pdf.save(`${order.numero}.pdf`);
   }
 
@@ -209,13 +364,12 @@ export default function OrderDetails({ order }: { order: Order }) {
     {chainEntries.length > 1 && <section className="order-detail-section"><h4>Cadena de órdenes</h4><div className="order-chain">{chainEntries.map((entry) => <a className={entry.id === order.id ? 'current' : ''} key={entry.id} href={`/instalaciones/salidas?orden=${entry.id}`}><b>{entry.numero}</b><small>{new Date(entry.fecha_inicio).toLocaleDateString('es-GT')} · {entry.estado}</small><span>{entry.descripcion_solicitud || 'Sin resumen'}</span></a>)}</div></section>}
     {previousOmitted.length > 0 && <section className="previous-omitted"><b>Equipos omitidos en {chain.find((entry) => entry.id === order.orden_anterior_id)?.numero}</b>{previousOmitted.map((entry) => <span key={entry.id}>{entry.instalaciones_equipos?.codigo} · {entry.instalaciones_equipos?.alias || 'Equipo'}: {entry.motivo_omision}</span>)}</section>}
     {isClosed && !order.orden_siguiente_id && <button className="review-secondary order-create-next" type="button" disabled={busy} onClick={() => void createSuccessor()}>{busy ? 'Creando orden…' : 'Crear siguiente orden'}</button>}
-    <section className="order-detail-section"><h4>Equipos y servicios</h4>{!isClosed && <div className="order-quote-add">{equipmentOptions.some((option) => !orderEquipment.some((service) => service.equipo_id === option.id)) && <><select value={equipmentToAdd} onChange={(event) => setEquipmentToAdd(event.target.value)}><option value="">Agregar equipo existente</option>{equipmentOptions.filter((option) => !orderEquipment.some((service) => service.equipo_id === option.id)).map((option) => <option key={option.id} value={option.id}>{option.codigo} · {option.alias || `${option.marca} ${option.modelo}`}</option>)}</select><button className="review-secondary" type="button" disabled={!equipmentToAdd} onClick={() => void addEquipment()}>Agregar</button></>}<button className="review-secondary" type="button" onClick={() => setRegisterEquipment((current) => !current)}>{registerEquipment ? 'Cerrar registro' : 'Registrar equipo nuevo'}</button></div>}{!isClosed && registerEquipment && <form className="order-register-equipment-form" onSubmit={(event) => void registerEquipmentForOrder(event)}><label>Alias<input maxLength={120} value={newEquipment.alias} onChange={(event) => setNewEquipment({ ...newEquipment, alias: event.target.value })} /></label><label>Marca<input maxLength={100} value={newEquipment.marca} onChange={(event) => setNewEquipment({ ...newEquipment, marca: event.target.value })} /></label><label>Modelo<input maxLength={100} value={newEquipment.modelo} onChange={(event) => setNewEquipment({ ...newEquipment, modelo: event.target.value })} /></label><label>Número de serie<input maxLength={120} value={newEquipment.numero_serie} onChange={(event) => setNewEquipment({ ...newEquipment, numero_serie: event.target.value })} /></label><label>Capacidad BTU<input type="number" min="1" step="1" value={newEquipment.capacidad_btu} onChange={(event) => setNewEquipment({ ...newEquipment, capacidad_btu: event.target.value })} /></label><label>Ubicación<input maxLength={180} value={newEquipment.ubicacion} onChange={(event) => setNewEquipment({ ...newEquipment, ubicacion: event.target.value })} /></label><label>Fecha de instalación<input type="date" value={newEquipment.fecha_instalacion} onChange={(event) => setNewEquipment({ ...newEquipment, fecha_instalacion: event.target.value })} /></label><button className="review-secondary" disabled={busy}>Crear y agregar a la orden</button></form>}{!orderEquipment.length ? <small>{order.descripcion_solicitud ? 'No hay equipos seleccionados para esta orden.' : 'Sin detalle de equipo.'}</small> : orderEquipment.map((service) => <form className="order-service-form" key={service.id} onSubmit={(event) => void saveEquipmentService(event, service)}><div><b>{service.instalaciones_equipos?.codigo} · {service.instalaciones_equipos?.alias || service.instalaciones_equipos?.marca || 'Equipo'}</b>{!isClosed && <button type="button" onClick={() => void removeEquipment(service)}>Quitar de la orden</button>}</div><label>Tipo de servicio<select name="tipo_servicio" defaultValue={service.tipo_servicio} disabled={isClosed}><option value="mantenimiento">Mantenimiento</option><option value="reparacion">Reparación</option><option value="instalacion">Instalación</option><option value="diagnostico">Diagnóstico</option></select></label><label>Estado<select name="estado" defaultValue={service.estado || ''} disabled={isClosed}><option value="">Pendiente de definir</option><option value="realizado">Realizado</option><option value="omitido">Omitido</option></select></label><label>Técnico<input name="tecnico" defaultValue={service.tecnico || order.tecnico} disabled={isClosed} /></label><label>Motivo si se omite<input name="motivo_omision" defaultValue={service.motivo_omision} disabled={isClosed} /></label><label className="order-service-wide">Observaciones<textarea name="observaciones" defaultValue={service.observaciones} disabled={isClosed} rows={2} /></label><label className="order-service-wide">Repuestos<textarea name="repuestos" defaultValue={service.repuestos} disabled={isClosed} rows={2} /></label>{!isClosed && <button className="review-secondary">Guardar servicio</button>}</form>)}</section>
+    <section className="order-detail-section"><h4>Equipos y servicios</h4>{!isClosed && <div className="order-quote-add">{equipmentOptions.some((option) => !orderEquipment.some((service) => service.equipo_id === option.id)) && <><select value={equipmentToAdd} onChange={(event) => setEquipmentToAdd(event.target.value)}><option value="">Agregar equipo existente</option>{equipmentOptions.filter((option) => !orderEquipment.some((service) => service.equipo_id === option.id)).map((option) => <option key={option.id} value={option.id}>{option.codigo} · {option.alias || `${option.marca} ${option.modelo}`}</option>)}</select><button className="review-secondary" type="button" disabled={!equipmentToAdd} onClick={() => void addEquipment()}>Agregar</button></>}<button className="review-secondary" type="button" onClick={() => setRegisterEquipment((current) => !current)}>{registerEquipment ? 'Cerrar registro' : 'Registrar equipo nuevo'}</button></div>}{!isClosed && registerEquipment && <form className="order-register-equipment-form" onSubmit={(event) => void registerEquipmentForOrder(event)}><label>Nombre<input maxLength={120} value={newEquipment.alias} onChange={(event) => setNewEquipment({ ...newEquipment, alias: event.target.value })} required /></label><label>Número de serie<input maxLength={120} value={newEquipment.numero_serie} onChange={(event) => setNewEquipment({ ...newEquipment, numero_serie: event.target.value })} /></label><label>Ubicación<input maxLength={180} value={newEquipment.ubicacion} onChange={(event) => setNewEquipment({ ...newEquipment, ubicacion: event.target.value })} /></label><button className="review-secondary" disabled={busy}>Crear y agregar a la orden</button></form>}{!orderEquipment.length ? <small>{order.descripcion_solicitud ? 'No hay equipos seleccionados para esta orden.' : 'Sin detalle de equipo.'}</small> : orderEquipment.map((service) => <form className="order-service-form" key={service.id} onSubmit={(event) => void saveEquipmentService(event, service)}><div><b>{service.instalaciones_equipos?.codigo} · {service.instalaciones_equipos?.alias || service.instalaciones_equipos?.marca || 'Equipo'}</b>{!isClosed && <button type="button" onClick={() => void removeEquipment(service)}>Quitar de la orden</button>}</div><label>Tipo de servicio<select name="tipo_servicio" defaultValue={service.tipo_servicio} disabled={isClosed}><option value="mantenimiento">Mantenimiento</option><option value="reparacion">Reparación</option><option value="instalacion">Instalación</option><option value="diagnostico">Diagnóstico</option></select></label><label>Estado<select name="estado" defaultValue={service.estado || ''} disabled={isClosed}><option value="">Pendiente de definir</option><option value="realizado">Realizado</option><option value="omitido">Omitido</option></select></label><label>Motivo si se omite<input name="motivo_omision" defaultValue={service.motivo_omision} disabled={isClosed} /></label><label className="order-service-wide">Observaciones<textarea name="observaciones" defaultValue={service.observaciones} disabled={isClosed} rows={2} /></label><label className="order-service-wide">Repuestos<textarea name="repuestos" defaultValue={service.repuestos} disabled={isClosed} rows={2} /></label>{!isClosed && <button className="review-secondary">Guardar servicio</button>}</form>)}</section>
     <section className="order-detail-section"><h4>Cotizaciones vinculadas</h4>{!isClosed && <div className="order-quote-add"><select value={quoteToAdd} onChange={(event) => setQuoteToAdd(event.target.value)}><option value="">Selecciona cotización</option>{quotes.filter((quote) => !linked.includes(quote.id)).map((quote) => <option key={quote.id} value={quote.id}>{quote.numero} · {quote.cliente || 'Sin cliente'} · {money(Number(quote.total), quote.moneda)}</option>)}</select><button type="button" className="review-secondary" disabled={!quoteToAdd || busy} onClick={() => void addQuote()}>Agregar cotización</button></div>}{linked.map((id) => { const quote = quotes.find((row) => row.id === id); return <div className="order-linked-quote" key={id}><b>{quote?.numero || `Cotización ${id}`}</b>{!isClosed && <button type="button" onClick={() => void unlinkQuote(id)}>Desvincular y quitar artículos</button>}</div>; })}</section>
     <section className="order-detail-section"><h4>Artículos de la orden</h4>{!items.length ? <small>No hay artículos registrados.</small> : <div className="order-items-table">{items.map((item) => <div key={item.id}><span><b>{item.descripcion}</b><small>{item.cotizacion_id ? `Cotización ${quotes.find((quote) => quote.id === item.cotizacion_id)?.numero || ''}` : 'Manual'} · {item.cantidad} {item.unidad} · {item.asumido_por === 'cliente' ? 'Cobrar al cliente' : 'Costo de empresa'}</small></span><b>{money(Number(item.cantidad) * Number(item.costo_unitario), item.moneda)}</b>{!isClosed && <><button type="button" onClick={() => editItem(item)}>Editar</button><button type="button" onClick={() => void removeItem(item)}>Quitar</button></>}</div>)}</div>}
       {!isClosed && <form className="order-manual-form" onSubmit={(event) => void addItem(event)}><label>Descripción<input required maxLength={240} value={form.descripcion} onChange={(event) => setForm({ ...form, descripcion: event.target.value })} /></label><label>Cantidad<input type="number" min="0.01" step="0.01" required value={form.cantidad} onChange={(event) => setForm({ ...form, cantidad: event.target.value })} /></label><label>Unidad<input required maxLength={30} value={form.unidad} onChange={(event) => setForm({ ...form, unidad: event.target.value })} /></label><label>Costo unitario<input type="number" min="0" step="0.01" required value={form.costo_unitario} onChange={(event) => setForm({ ...form, costo_unitario: event.target.value })} /></label><label>Moneda<select value={form.moneda} onChange={(event) => setForm({ ...form, moneda: event.target.value as 'GTQ' | 'USD' })}><option value="GTQ">GTQ</option><option value="USD">USD</option></select></label><label>Asumido por<select value={form.asumido_por} onChange={(event) => setForm({ ...form, asumido_por: event.target.value as 'cliente' | 'empresa' })}><option value="cliente">Cobrar al cliente</option><option value="empresa">Costo de la empresa</option></select></label><button className="review-secondary">{editingItemId ? 'Guardar artículo' : 'Agregar artículo'}</button>{editingItemId && <button type="button" className="outing-cancel-button" onClick={() => { setEditingItemId(null); setForm({ descripcion: '', cantidad: '1', unidad: 'unidad', costo_unitario: '', moneda: 'GTQ', asumido_por: 'cliente' }); }}>Cancelar edición</button>}</form>}
       <label className="order-pdf-toggle"><input type="checkbox" checked={hideCompanyCost} onChange={(event) => setHideCompanyCost(event.target.checked)} /> Ocultar costos de empresa en el PDF del cliente</label>
-      <div className="order-total-list">{totals.map((row) => <div key={row.currency}><span>Subtotal {money(row.subtotal, row.currency)} · Descuento {money(row.discountAmount, row.currency)}</span><b>Total {money(row.total, row.currency)}</b></div>)}<small>Costos absorbidos por la empresa: {companiesItems.map((item) => `${item.descripcion} (${money(Number(item.cantidad) * Number(item.costo_unitario), item.moneda)})`).join(' · ') || 'Ninguno'}</small></div>
+      <div className="order-total-list">{totals.map((row) => <div key={row.currency}><span>Subtotal {money(row.subtotal, row.currency)} · Descuento (empresa) {money(row.discountAmount, row.currency)}</span><b>Total {money(row.total, row.currency)}</b></div>)}<small>Costos absorbidos por la empresa (aplicados como descuento): {companyItems.map((item) => `${item.descripcion} (${money(Number(item.cantidad) * Number(item.costo_unitario), item.moneda)})`).join(' · ') || 'Ninguno'}</small></div>
     </section>
-    {!isClosed && <form className="order-discount-form" onSubmit={(event) => void applyDiscount(event)}><h4>Descuento</h4><label>Tipo<select value={discount.tipo} onChange={(event) => setDiscount({ ...discount, tipo: event.target.value as 'porcentaje' | 'monto' })}><option value="monto">Monto</option><option value="porcentaje">Porcentaje</option></select></label><label>{discount.tipo === 'porcentaje' ? 'Porcentaje' : 'Monto'}<input type="number" min="0" max={discount.tipo === 'porcentaje' ? 100 : undefined} step="0.01" value={discount.valor} onChange={(event) => setDiscount({ ...discount, valor: event.target.value })} /></label><label className="order-discount-reason">Motivo<input required maxLength={400} value={discount.motivo} onChange={(event) => setDiscount({ ...discount, motivo: event.target.value })} /></label><button className="review-secondary">Guardar descuento</button></form>}
   </section>;
 }
