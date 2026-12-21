@@ -1,11 +1,12 @@
-export type ModuleKey = 'escuela' | 'instalaciones' | 'taller' | 'libreria' | 'control';
+export type ModuleKey = 'escuela' | 'instalaciones' | 'taller' | 'libreria' | 'control' | 'finanzas';
 
 const MODULES: Record<ModuleKey, { label: string; href: string; icon: string }> = {
-  escuela: { label: 'Escuela', href: '/', icon: '▦' },
-  instalaciones: { label: 'Instalaciones', href: '/instalaciones', icon: '◈' },
-  taller: { label: 'Taller', href: '/taller', icon: '⚒' },
-  libreria: { label: 'Librería', href: '/libreria', icon: '▤' },
-  control: { label: 'Control', href: '/control', icon: '◉' },
+  escuela: { label: 'Escuela', href: '/', icon: 'E' },
+  instalaciones: { label: 'Instalaciones', href: '/instalaciones', icon: 'I' },
+  taller: { label: 'Taller', href: '/taller', icon: 'T' },
+  libreria: { label: 'Librería', href: '/libreria', icon: 'L' },
+  control: { label: 'Control', href: '/control', icon: 'C' },
+  finanzas: { label: 'Finanzas', href: '/finanzas', icon: 'Q' },
 };
 
 export default function ModuleNavbar({ active, available = [active] }: { active: ModuleKey; available?: ModuleKey[] }) {
