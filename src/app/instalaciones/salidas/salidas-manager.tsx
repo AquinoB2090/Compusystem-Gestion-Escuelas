@@ -11,7 +11,6 @@ export type InstallationOuting = {
   nombre_cliente: string;
   descripcion_solicitud: string;
   notas: string;
-  tecnico: string;
   fecha_inicio: string;
   fecha_fin: string | null;
   trabajo_realizado: string | null;
@@ -31,7 +30,7 @@ export type InstallationOuting = {
   motivo_descuento: string;
 };
 
-const outingColumns = 'id,numero,nombre_cliente,lugar,descripcion_solicitud,notas,tecnico,fecha_inicio,fecha_fin,trabajo_realizado,cobrado,invertido,factura,descuento_factura,ganancia,estado,creado_en,creado_por,cotizacion_id,descuento_tipo,descuento_valor,motivo_descuento,orden_anterior_id,orden_siguiente_id';
+const outingColumns = 'id,numero,nombre_cliente,lugar,descripcion_solicitud,notas,fecha_inicio,fecha_fin,trabajo_realizado,cobrado,invertido,factura,descuento_factura,ganancia,estado,creado_en,creado_por,cotizacion_id,descuento_tipo,descuento_valor,motivo_descuento,orden_anterior_id,orden_siguiente_id';
 const money = (amount: number) => `Q ${Number(amount || 0).toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const daysBetween = (start: string, end: string) => Math.max(1, Math.ceil((Date.parse(end) - Date.parse(start)) / 86400000));
 const dateTimeLabel = (value: string) => new Intl.DateTimeFormat('es-GT', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
@@ -64,7 +63,7 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
   const active = useMemo(() => outings.filter(outing => outing.estado === 'activa'), [outings]);
   const pending = useMemo(() => outings.filter(outing => outing.estado === 'pendiente_cobro'), [outings]);
   const matches = (outing: InstallationOuting) => {
-    const textMatches = `${outing.numero} ${outing.nombre_cliente || ''} ${outing.lugar} ${outing.trabajo_realizado || ''} ${outing.tecnico || ''}`.toLocaleLowerCase('es-GT').includes(search.trim().toLocaleLowerCase('es-GT'));
+    const textMatches = `${outing.numero} ${outing.nombre_cliente || ''} ${outing.lugar} ${outing.trabajo_realizado || ''}`.toLocaleLowerCase('es-GT').includes(search.trim().toLocaleLowerCase('es-GT'));
     const date = outing.fecha_inicio.slice(0, 10);
     return textMatches && (!dateFrom || date >= dateFrom) && (!dateTo || date <= dateTo);
   };
@@ -119,8 +118,9 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     const hasInvoice = form.get('factura') === 'on';
+    const nextStatus = form.get('estado_trabajo') === 'pendiente_cobro' ? 'pendiente_cobro' as const : 'finalizada' as const;
     const payload = {
-      estado: form.get('estado_trabajo') === 'pendiente_cobro' ? 'pendiente_cobro' as const : 'finalizada' as const,
+      estado: nextStatus,
       fecha_fin: new Date().toISOString(),
       trabajo_realizado: String(form.get('trabajo_realizado') || '').trim(),
       cobrado: Number(form.get('cobrado') || 0),
@@ -128,25 +128,54 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
       factura: hasInvoice,
     };
     setBusy(outing.id); setError(''); setNotice('');
-    const { data, error: finishError } = await createClient().from('instalaciones_salidas').update(payload)
+    const supabase = createClient();
+    if (nextStatus === 'finalizada') {
+      const { data: pendingEquipment, error: pendingError } = await supabase
+        .from('instalaciones_orden_equipos')
+        .select('id')
+        .eq('orden_id', outing.id)
+        .is('estado', null)
+        .limit(1);
+      if (pendingError) { setError(`No se pudo validar los equipos de la orden. ${pendingError.message}`); setBusy(false); return; }
+      if ((pendingEquipment || []).length > 0) {
+        setError('No se pudo finalizar. Hay equipos pendientes: marca cada equipo como realizado u omitido (con motivo) en "Art?culos, cotizaciones y PDF" antes de finalizar.');
+        setBusy(false);
+        return;
+      }
+    }
+    const { data, error: finishError } = await supabase.from('instalaciones_salidas').update(payload)
       .eq('id', outing.id).eq('estado', 'activa').select(outingColumns).single();
-    if (finishError) { setError('No se pudo finalizar esta instalación. Verifica tu acceso e intenta de nuevo.'); setBusy(false); return; }
+    if (finishError) { setError(`No se pudo finalizar esta instalaci?n. ${finishError.message}`); setBusy(false); return; }
     setOutings(current => current.map(item => item.id === outing.id ? data as InstallationOuting : item));
-    setFinishingId(null); setNotice(`Instalación de ${outing.lugar} finalizada.`); setBusy(false);
+    setFinishingId(null); setNotice(`Instalaci?n de ${outing.lugar} finalizada.`); setBusy(false);
   }
 
   async function editOuting(event: FormEvent<HTMLFormElement>, outing: InstallationOuting) {
     event.preventDefault(); const form = new FormData(event.currentTarget);
     const { data, error: saveError } = await createClient().from('instalaciones_salidas').update({ nombre_cliente: String(form.get('nombre_cliente') || '').trim(), lugar: String(form.get('lugar') || '').trim(), descripcion_solicitud: String(form.get('descripcion_solicitud') || '').trim(), notas: String(form.get('notas') || '').trim() }).eq('id', outing.id).select(outingColumns).single();
-    if (saveError) { setError('No se pudo actualizar nombre y ubicación.'); return; }
+    if (saveError) { setError(`No se pudo actualizar nombre y ubicaci?n. ${saveError.message}`); return; }
     setOutings(current => current.map(item => item.id === outing.id ? data as InstallationOuting : item)); setEditingId(null); setNotice('Orden de trabajo actualizada.');
   }
 
   async function collectPayment(event: FormEvent<HTMLFormElement>, outing: InstallationOuting) {
     event.preventDefault(); const form = new FormData(event.currentTarget);
-    const { data, error: saveError } = await createClient().from('instalaciones_salidas').update({ estado: 'finalizada', cobrado: Number(form.get('cobrado')), factura: form.get('factura') === 'on' }).eq('id', outing.id).eq('estado', 'pendiente_cobro').select(outingColumns).single();
-    if (saveError) { setError('No se pudo registrar el cobro.'); return; }
-    setOutings(current => current.map(item => item.id === outing.id ? data as InstallationOuting : item)); setCollectingId(null); setNotice('Cobro registrado; orden finalizada.');
+    setBusy(outing.id); setError(''); setNotice('');
+    const supabase = createClient();
+    const { data: pendingEquipment, error: pendingError } = await supabase
+      .from('instalaciones_orden_equipos')
+      .select('id')
+      .eq('orden_id', outing.id)
+      .is('estado', null)
+      .limit(1);
+    if (pendingError) { setError(`No se pudo validar los equipos de la orden. ${pendingError.message}`); setBusy(false); return; }
+    if ((pendingEquipment || []).length > 0) {
+      setError('No se pudo registrar el cobro. Hay equipos pendientes: marca cada equipo como realizado u omitido (con motivo) en "Art?culos, cotizaciones y PDF" antes de finalizar.');
+      setBusy(false);
+      return;
+    }
+    const { data, error: saveError } = await supabase.from('instalaciones_salidas').update({ estado: 'finalizada', cobrado: Number(form.get('cobrado')), factura: form.get('factura') === 'on' }).eq('id', outing.id).eq('estado', 'pendiente_cobro').select(outingColumns).single();
+    if (saveError) { setError(`No se pudo registrar el cobro. ${saveError.message}`); setBusy(false); return; }
+    setOutings(current => current.map(item => item.id === outing.id ? data as InstallationOuting : item)); setCollectingId(null); setNotice('Cobro registrado; orden finalizada.'); setBusy(false);
   }
 
   function editFields(outing: InstallationOuting) {
