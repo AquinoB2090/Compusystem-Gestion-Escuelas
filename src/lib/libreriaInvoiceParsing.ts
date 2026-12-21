@@ -170,7 +170,7 @@ function findCode(text:string,barcode:BarcodeMatch|null):Token|null{
 }
 
 function cleanDescription(raw:string){
-  let value=raw
+  const value=raw
     .replace(/^[\s|;:\-–—]+/,'')
     .replace(/[\s|;:\-–—]+$/,'')
     .replace(/^GE[\s.:-]*/i,'')
