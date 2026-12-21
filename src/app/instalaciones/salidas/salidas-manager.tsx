@@ -139,15 +139,15 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
     }
     const { data, error: finishError } = await supabase.from('instalaciones_salidas').update(payload)
       .eq('id', outing.id).eq('estado', 'activa').select(outingColumns).single();
-    if (finishError) { setError(`No se pudo finalizar esta instalaci?n. ${finishError.message}`); setBusy(false); return; }
+    if (finishError) { setError(`No se pudo finalizar esta instalación. ${finishError.message}`); setBusy(false); return; }
     setOutings(current => current.map(item => item.id === outing.id ? data as InstallationOuting : item));
-    setFinishingId(null); setNotice(`Instalaci?n de ${outing.lugar} finalizada.`); setBusy(false);
+    setFinishingId(null); setNotice(`Instalación de ${outing.lugar} finalizada.`); setBusy(false);
   }
 
   async function editOuting(event: FormEvent<HTMLFormElement>, outing: InstallationOuting) {
     event.preventDefault(); const form = new FormData(event.currentTarget);
     const { data, error: saveError } = await createClient().from('instalaciones_salidas').update({ nombre_cliente: String(form.get('nombre_cliente') || '').trim(), lugar: String(form.get('lugar') || '').trim(), descripcion_solicitud: String(form.get('descripcion_solicitud') || '').trim(), notas: String(form.get('notas') || '').trim() }).eq('id', outing.id).select(outingColumns).single();
-    if (saveError) { setError(`No se pudo actualizar nombre y ubicaci?n. ${saveError.message}`); return; }
+    if (saveError) { setError(`No se pudo actualizar nombre y ubicación. ${saveError.message}`); return; }
     setOutings(current => current.map(item => item.id === outing.id ? data as InstallationOuting : item)); setEditingId(null); setNotice('Orden de trabajo actualizada.');
   }
 

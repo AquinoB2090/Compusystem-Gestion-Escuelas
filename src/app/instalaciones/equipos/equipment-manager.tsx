@@ -107,10 +107,10 @@ export default function EquipmentManager({ initialEquipment }: { initialEquipmen
       </div>
       <form className="equipment-form" onSubmit={(event) => void save(event)}>
         <label>Nombre<input maxLength={120} value={form.alias} onChange={(event) => setForm({ ...form, alias: event.target.value })} /></label>
-        <label>N?mero de serie<input maxLength={120} value={form.numero_serie} onChange={(event) => setForm({ ...form, numero_serie: event.target.value })} /></label>
-        <label>Ubicaci?n<input maxLength={180} value={form.ubicacion} onChange={(event) => setForm({ ...form, ubicacion: event.target.value })} /></label>
+        <label>Número de serie<input maxLength={120} value={form.numero_serie} onChange={(event) => setForm({ ...form, numero_serie: event.target.value })} /></label>
+        <label>Ubicación<input maxLength={180} value={form.ubicacion} onChange={(event) => setForm({ ...form, ubicacion: event.target.value })} /></label>
         {error && <div className="equipment-wide outing-form-message outing-form-error" role="alert">{error}</div>}
-        <div className="equipment-wide equipment-actions"><button type="submit" className="installation-primary-link" disabled={busy}>{busy ? 'Guardando?' : editing ? 'Guardar cambios' : 'Registrar equipo'}</button></div>
+        <div className="equipment-wide equipment-actions"><button type="submit" className="installation-primary-link" disabled={busy}>{busy ? 'Guardando…' : editing ? 'Guardar cambios' : 'Registrar equipo'}</button></div>
       </form>
     </section>
     {notice && <div className="outing-form-message outing-form-success" role="status">{notice}</div>}
