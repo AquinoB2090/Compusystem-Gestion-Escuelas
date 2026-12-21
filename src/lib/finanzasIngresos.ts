@@ -1,0 +1,431 @@
+// Recolección de ingresos confirmados de Escuela, Librería e Instalaciones.
+// Lógica pura: no consulta Supabase ni aplica SQL. Taller queda fuera por diseño.
+import type { FinanzasOrigen } from './finanzas';
+
+
+export type ModuloIngreso = Extract<FinanzasOrigen, 'escuelas' | 'libreria' | 'instalacion'>;
+
+export const MODULOS_INGRESO = ["escuelas", "libreria", "instalacion"] as const;
+
+export const CUENTAS_INGRESO = {
+  caja: '1.01',
+  ingresos: '4.01',
+} as const;
+
+export interface LiquidacionFuente {
+  id: number;
+  fecha: string;
+  monto: number | string;
+  descripcion?: string | null;
+}
+
+export interface VentaFuente {
+  id: number;
+  numero?: string | number | null;
+  total: number | string;
+  estado: string;
+  creado_en: string;
+}
+
+export interface SalidaFuente {
+  id: number;
+  numero?: string | number | null;
+  fecha_fin: string | null;
+  estado: string;
+  cobrado: number | string | null;
+  invertido?: number | string | null;
+  ganancia?: number | string | null;
+}
+
+export interface PartidaIngreso {
+  cuentaCodigo: string;
+  descripcion: string;
+  debe: number;
+  haber: number;
+}
+
+export interface IngresoContable {
+  origenModulo: ModuloIngreso;
+  origenBase: string;
+  fecha: string;
+  descripcion: string;
+  monto: number;
+  moneda: 'GTQ';
+  tratamientoIva: 'no-separable';
+  partidas: PartidaIngreso[];
+}
+
+export interface IngresoParaRegistrar extends IngresoContable {
+  origenId: string;
+  version: number;
+}
+
+export interface AsientoIngreso {
+  id: number;
+  fecha: string;
+  descripcion: string;
+  origenModulo: FinanzasOrigen;
+  origenId: string;
+  estado: 'borrador' | 'contabilizado';
+  reversaDeId: number | null;
+}
+
+export type AccionIngreso =
+  | { tipo: 'registrar'; ingreso: IngresoParaRegistrar }
+  | { tipo: 'publicar'; asientoId: number; origenBase: string }
+  | { tipo: 'revertir'; asientoId: number; fecha: string; motivo: string; origenBase: string }
+  | { tipo: 'omitir'; origenBase: string; asientoId: number };
+
+export interface AdaptadorIngresos {
+  liquidaciones(desde: string, hasta: string): Promise<LiquidacionFuente[]>;
+  ventas(desde: string, hasta: string): Promise<VentaFuente[]>;
+  salidas(desde: string, hasta: string): Promise<SalidaFuente[]>;
+  liquidacionPorId(id: number): Promise<LiquidacionFuente | null>;
+  ventaPorId(id: number): Promise<VentaFuente | null>;
+  salidaPorId(id: number): Promise<SalidaFuente | null>;
+  cuentas(): Promise<Record<string, number>>;
+  asientos(modulos: readonly FinanzasOrigen[]): Promise<AsientoIngreso[]>;
+  registrar(ingreso: IngresoParaRegistrar, cuentas: Record<string, number>): Promise<number>;
+  publicar(asientoId: number): Promise<void>;
+  revertir(asientoId: number, fecha: string, motivo: string): Promise<number>;
+}
+
+export interface ResultadoIngresos {
+  desde: string | null;
+  hasta: string | null;
+  registros: number;
+  reversiones: number;
+  omitidos: number;
+  acciones: AccionIngreso[];
+}
+
+interface OpcionesSincronizacion {
+  desde: string;
+  hasta: string;
+  fechaReversion: string;
+}
+
+interface OpcionesEvento {
+  modulo: ModuloIngreso;
+  id: number;
+  fechaReversion: string;
+}
+
+const esEnteroPositivo = (valor: unknown): valor is number =>
+  typeof valor === 'number' && Number.isSafeInteger(valor) && valor > 0;
+
+export const esISODate = (valor: unknown): boolean =>
+  typeof valor === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(valor);
+
+export function validarRango(desde: string, hasta: string): string | null {
+  if (!esISODate(desde) || !esISODate(hasta)) return 'Selecciona un rango de fechas válido.';
+  if (desde > hasta) return 'La fecha de inicio no puede ser posterior a la fecha de fin.';
+  return null;
+}
+
+function fechaDesdeValor(valor: unknown): string | null {
+  if (typeof valor !== 'string' || !valor) return null;
+  if (esISODate(valor)) return valor;
+  if (valor.length < 11) return null;
+  const fecha = new Date(valor);
+  if (Number.isNaN(fecha.getTime())) return null;
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Guatemala',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(fecha);
+}
+
+export function fechaActualGuatemala(now = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Guatemala',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+}
+
+function montoPositivo(valor: unknown): number | null {
+  const numero = Number(valor);
+  if (!Number.isFinite(numero) || numero <= 0 || numero > 9_999_999_999.99) return null;
+  return Math.round((numero + Number.EPSILON) * 100) / 100;
+}
+
+function texto(valor: unknown, max = 200): string {
+  return typeof valor === 'string' ? valor.trim().slice(0, max) : '';
+}
+
+export function baseOrigenId(modulo: ModuloIngreso, id: number): string {
+  const prefijo = modulo === 'escuelas'
+    ? 'escuelas:liquidacion'
+    : modulo === 'libreria'
+      ? 'libreria:venta'
+      : 'instalacion:salida';
+  return `${prefijo}:${id}`;
+}
+
+function firmaContenido(ingreso: IngresoContable): string {
+  const contenido = JSON.stringify([
+    ingreso.origenBase,
+    ingreso.fecha,
+    Math.round(ingreso.monto * 100),
+    ingreso.descripcion,
+  ]);
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < contenido.length; index += 1) {
+    hash ^= contenido.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+}
+
+function versionDesdeOrigenId(origenId: string, base: string): { version: number; firma: string } | null {
+  if (!origenId.startsWith(`${base}:v`)) return null;
+  const coincidencia = origenId.slice(base.length + 2).match(/^(\d+):([0-9a-f]{8})$/);
+  if (!coincidencia) return null;
+  return { version: Number(coincidencia[1]), firma: coincidencia[2] };
+}
+
+function baseDesdeOrigenId(origenId: string): string | null {
+  const coincidencia = origenId.match(/^(.+):v\d+:[0-9a-f]{8}$/);
+  const base = coincidencia ? coincidencia[1] : origenId;
+  return base.length > 0 ? base : null;
+}
+
+function partidasCobro(monto: number, descripcion: string): PartidaIngreso[] {
+  return [
+    { cuentaCodigo: CUENTAS_INGRESO.caja, descripcion: 'Cobro recibido', debe: monto, haber: 0 },
+    { cuentaCodigo: CUENTAS_INGRESO.ingresos, descripcion, debe: 0, haber: monto },
+  ];
+}
+
+function ingresoBase(
+  origenModulo: ModuloIngreso,
+  id: number,
+  fecha: string,
+  descripcion: string,
+  monto: number,
+): IngresoContable {
+  return {
+    origenModulo,
+    origenBase: baseOrigenId(origenModulo, id),
+    fecha,
+    descripcion: descripcion.slice(0, 500),
+    monto,
+    moneda: 'GTQ',
+    tratamientoIva: 'no-separable',
+    partidas: partidasCobro(monto, descripcion),
+  };
+}
+
+export function ingresoDesdeLiquidacion(row: LiquidacionFuente): IngresoContable | null {
+  if (!esEnteroPositivo(row.id)) return null;
+  const fecha = fechaDesdeValor(row.fecha);
+  const monto = montoPositivo(row.monto);
+  if (!fecha || !monto) return null;
+  const detalle = texto(row.descripcion) || 'Liquidación registrada';
+  return ingresoBase('escuelas', row.id, fecha, `Cobro de liquidación ${row.id}: ${detalle}`, monto);
+}
+
+export function ingresoDesdeVenta(row: VentaFuente): IngresoContable | null {
+  if (!esEnteroPositivo(row.id) || texto(row.estado, 20).toLowerCase() !== 'activa') return null;
+  const fecha = fechaDesdeValor(row.creado_en);
+  const monto = montoPositivo(row.total);
+  if (!fecha || !monto) return null;
+  const numero = texto(row.numero, 40) || String(row.id);
+  return ingresoBase('libreria', row.id, fecha, `Venta de librería ${numero}`, monto);
+}
+
+export function ingresoDesdeSalida(row: SalidaFuente): IngresoContable | null {
+  if (!esEnteroPositivo(row.id) || texto(row.estado, 20).toLowerCase() !== 'finalizada') return null;
+  const fecha = fechaDesdeValor(row.fecha_fin);
+  const monto = montoPositivo(row.cobrado);
+  if (!fecha || !monto) return null;
+  const numero = texto(row.numero, 40) || String(row.id);
+  return ingresoBase('instalacion', row.id, fecha, `Cobro de instalación ${numero}`, monto);
+}
+
+export function planificarIngresos(
+  deseados: readonly IngresoContable[],
+  asientos: readonly AsientoIngreso[],
+  bases: readonly string[],
+  fechaReversion: string,
+): AccionIngreso[] {
+  if (!esISODate(fechaReversion)) throw new Error('La fecha de reversión no es válida.');
+  const revertidos = new Set<number>();
+  for (const asiento of asientos) {
+    if (asiento.reversaDeId !== null) revertidos.add(asiento.reversaDeId);
+    if (asiento.origenModulo === 'manual' && /^reversa:\d+$/.test(asiento.origenId)) {
+      revertidos.add(Number(asiento.origenId.slice('reversa:'.length)));
+    }
+  }
+  const acciones: AccionIngreso[] = [];
+
+  for (const base of bases) {
+    const relevantes = asientos.filter((asiento) =>
+      asiento.origenModulo !== 'manual'
+      && (asiento.origenId === base || versionDesdeOrigenId(asiento.origenId, base) !== null),
+    );
+    const activos = relevantes.filter((asiento) =>
+      asiento.estado === 'contabilizado' && !revertidos.has(asiento.id),
+    );
+    const deseado = deseados.find((ingreso) => ingreso.origenBase === base);
+    const firma = deseado ? firmaContenido(deseado) : null;
+    const yaContabilizado = firma
+      ? activos.find((asiento) => versionDesdeOrigenId(asiento.origenId, base)?.firma === firma)
+      : undefined;
+    const borradorPendiente = firma
+      ? relevantes.find((asiento) =>
+        asiento.estado === 'borrador'
+        && versionDesdeOrigenId(asiento.origenId, base)?.firma === firma)
+      : undefined;
+
+    for (const asiento of activos) {
+      if (asiento.id === yaContabilizado?.id) continue;
+      acciones.push({
+        tipo: 'revertir',
+        asientoId: asiento.id,
+        fecha: fechaReversion,
+        motivo: deseado
+          ? `El origen ${base} cambió; se revierte la versión anterior antes de registrar la nueva.`
+          : `El movimiento de origen ${base} dejó de aplicar; se revierte el ingreso contabilizado.`,
+        origenBase: base,
+      });
+    }
+
+    if (!deseado) continue;
+    if (yaContabilizado) {
+      acciones.push({ tipo: 'omitir', origenBase: base, asientoId: yaContabilizado.id });
+      continue;
+    }
+    if (borradorPendiente) {
+      acciones.push({ tipo: 'publicar', asientoId: borradorPendiente.id, origenBase: base });
+      continue;
+    }
+
+    const versionMaxima = relevantes.reduce((maxima, asiento) =>
+      Math.max(maxima, versionDesdeOrigenId(asiento.origenId, base)?.version ?? 0), 0);
+    const version = versionMaxima + 1;
+    acciones.push({
+      tipo: 'registrar',
+      ingreso: {
+        ...deseado,
+        origenId: `${base}:v${version}:${firmaContenido(deseado)}`,
+        version,
+      },
+    });
+  }
+
+  return acciones;
+}
+
+type FuentesPorRango = {
+  bases: string[];
+  deseados: IngresoContable[];
+};
+
+function fuentesPorRango(fuentes: {
+  liquidaciones: LiquidacionFuente[];
+  ventas: VentaFuente[];
+  salidas: SalidaFuente[];
+}): FuentesPorRango {
+  const bases: string[] = [];
+  const deseados: IngresoContable[] = [];
+  const agregar = (modulo: ModuloIngreso, id: unknown, ingreso: IngresoContable | null) => {
+    if (!esEnteroPositivo(id)) return;
+    bases.push(baseOrigenId(modulo, id));
+    if (ingreso) deseados.push(ingreso);
+  };
+
+  for (const fila of fuentes.liquidaciones) agregar('escuelas', fila.id, ingresoDesdeLiquidacion(fila));
+  for (const fila of fuentes.ventas) agregar('libreria', fila.id, ingresoDesdeVenta(fila));
+  for (const fila of fuentes.salidas) agregar('instalacion', fila.id, ingresoDesdeSalida(fila));
+  return { bases: [...new Set(bases)], deseados };
+}
+
+async function ejecutar(
+  adaptador: AdaptadorIngresos,
+  acciones: readonly AccionIngreso[],
+): Promise<ResultadoIngresos> {
+  let registros = 0;
+  let reversiones = 0;
+  let omitidos = 0;
+  let cuentas: Record<string, number> | null = null;
+
+  for (const accion of acciones) {
+    if (accion.tipo === 'revertir') {
+      await adaptador.revertir(accion.asientoId, accion.fecha, accion.motivo);
+      reversiones += 1;
+      continue;
+    }
+    if (accion.tipo === 'publicar') {
+      await adaptador.publicar(accion.asientoId);
+      registros += 1;
+      continue;
+    }
+    if (accion.tipo === 'omitir') {
+      omitidos += 1;
+      continue;
+    }
+    cuentas ??= await adaptador.cuentas();
+    await adaptador.registrar(accion.ingreso, cuentas);
+    registros += 1;
+  }
+
+  return { desde: null, hasta: null, registros, reversiones, omitidos, acciones: [...acciones] };
+}
+
+export async function sincronizarIngresosPorRango(
+  adaptador: AdaptadorIngresos,
+  opciones: OpcionesSincronizacion,
+): Promise<ResultadoIngresos> {
+  const errorRango = validarRango(opciones.desde, opciones.hasta);
+  if (errorRango) throw new Error(errorRango);
+  if (!esISODate(opciones.fechaReversion)) throw new Error('La fecha de reversión no es válida.');
+
+  const [liquidaciones, ventas, salidas, asientos] = await Promise.all([
+    adaptador.liquidaciones(opciones.desde, opciones.hasta),
+    adaptador.ventas(opciones.desde, opciones.hasta),
+    adaptador.salidas(opciones.desde, opciones.hasta),
+    adaptador.asientos([...MODULOS_INGRESO, 'manual']),
+  ]);
+  const { bases: basesFuente, deseados } = fuentesPorRango({ liquidaciones, ventas, salidas });
+  const basesAsiento = asientos
+    .filter((asiento) =>
+      asiento.origenModulo !== 'manual'
+      && asiento.fecha >= opciones.desde
+      && asiento.fecha <= opciones.hasta)
+    .map((asiento) => baseDesdeOrigenId(asiento.origenId))
+    .filter((base): base is string => base !== null);
+  const bases = [...new Set([...basesFuente, ...basesAsiento])];
+  const acciones = planificarIngresos(deseados, asientos, bases, opciones.fechaReversion);
+  const resultado = await ejecutar(adaptador, acciones);
+  return { ...resultado, desde: opciones.desde, hasta: opciones.hasta };
+}
+
+export async function sincronizarIngresoPorEvento(
+  adaptador: AdaptadorIngresos,
+  opciones: OpcionesEvento,
+): Promise<ResultadoIngresos> {
+  if (!MODULOS_INGRESO.includes(opciones.modulo) || !esEnteroPositivo(opciones.id)) {
+    throw new Error('El evento de finanzas no es válido.');
+  }
+  if (!esISODate(opciones.fechaReversion)) throw new Error('La fecha de reversión no es válida.');
+
+  const [fila, asientos] = await Promise.all([
+    opciones.modulo === 'escuelas'
+      ? adaptador.liquidacionPorId(opciones.id)
+      : opciones.modulo === 'libreria'
+        ? adaptador.ventaPorId(opciones.id)
+        : adaptador.salidaPorId(opciones.id),
+    adaptador.asientos([opciones.modulo, 'manual']),
+  ]);
+  const { bases, deseados } = fuentesPorRango({
+    liquidaciones: opciones.modulo === 'escuelas' && fila ? [fila as LiquidacionFuente] : [],
+    ventas: opciones.modulo === 'libreria' && fila ? [fila as VentaFuente] : [],
+    salidas: opciones.modulo === 'instalacion' && fila ? [fila as SalidaFuente] : [],
+  });
+  const acciones = planificarIngresos(deseados, asientos, bases, opciones.fechaReversion);
+  return ejecutar(adaptador, acciones);
+}
