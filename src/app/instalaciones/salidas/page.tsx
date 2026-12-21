@@ -11,6 +11,6 @@ export default async function SalidasPage() {
 
   return <div className="installation-page">
     <div className="installation-page-heading"><div><span className="installation-eyebrow">CONTROL DE TRABAJOS</span><h1>Órdenes de trabajo</h1><p>Registra instalaciones, relaciónalas con cotizaciones y revisa cobros, inversión y ganancia.</p></div></div>
-    {error ? <div className="installation-alert" role="alert">No se pudieron cargar las órdenes de trabajo. Aplica las migraciones `20261127_instalaciones_salidas.sql`, `20261127_instalaciones_salidas_activas_facturas.sql` y `20261212_instalaciones_cotizaciones.sql` en Supabase. Detalle: {error.message}</div> : <OutingsManager initialOutings={(data ?? []) as InstallationOuting[]} />}
+    {error ? <div className="installation-alert" role="alert">No se pudieron cargar las órdenes de trabajo. Aplica las migraciones `20261127_instalaciones_salidas.sql`, `20261127_instalaciones_salidas_activas_facturas.sql` y `20261212_instalaciones_cotizaciones.sql` en Supabase. Detalle: {error.message}</div> : <OutingsManager initialOutings={(data || []) as InstallationOuting[]} />}
   </div>;
 }

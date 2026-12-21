@@ -12,6 +12,6 @@ export default async function InstallationReportsPage() {
   ]);
   const error = orders.error || items.error || equipmentServices.error || devices.error || profiles.error;
   return <div className="installation-page"><div className="installation-page-heading"><div><span className="installation-eyebrow">ANÁLISIS OPERATIVO</span><h1>Reportes</h1><p>Revisa costos de empresa, servicios, omisiones, mantenimiento y descuentos.</p></div></div>
-    {error ? <div className="installation-alert" role="alert">No se pudieron cargar los reportes. Aplica las migraciones de instalaciones.</div> : <InstallationReports orders={orders.data ?? []} items={items.data ?? []} services={equipmentServices.data ?? []} devices={devices.data ?? []} profiles={profiles.data ?? []} />}
+    {error ? <div className="installation-alert" role="alert">No se pudieron cargar los reportes. Aplica las migraciones de instalaciones.</div> : <InstallationReports orders={orders.data || []} items={items.data || []} services={equipmentServices.data || []} devices={devices.data || []} profiles={profiles.data || []} />}
   </div>;
 }

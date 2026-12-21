@@ -50,7 +50,7 @@ export default function EquipmentManager({ initialEquipment }: { initialEquipmen
 
   function openEdit(item: Equipment) {
     setEditing(item);
-    setForm({ cliente: item.cliente, alias: item.alias, marca: item.marca, modelo: item.modelo, numero_serie: item.numero_serie, capacidad_btu: item.capacidad_btu ? String(item.capacidad_btu) : '', ubicacion: item.ubicacion, fecha_instalacion: item.fecha_instalacion ?? '' });
+    setForm({ cliente: item.cliente, alias: item.alias, marca: item.marca, modelo: item.modelo, numero_serie: item.numero_serie, capacidad_btu: item.capacidad_btu ? String(item.capacidad_btu) : '', ubicacion: item.ubicacion, fecha_instalacion: item.fecha_instalacion || '' });
     setError('');
     setNotice('');
   }
