@@ -239,26 +239,38 @@ export default function OrderDetails({ order }: { order: Order }) {
     // Show itemized quote lines when a quote exists; otherwise show completed work and its cost.
     y = ensureSpace(20, y);
     y = sectionTitle('Detalle del trabajo y costos', y);
-    const itemizedRows = visibleItems.map((item) => [
+    const linkedQuoteIds = new Set(linkedQuotes.map((quote) => quote.id));
+    const quoteItems = visibleItems.filter((item) => item.cotizacion_id != null && linkedQuoteIds.has(item.cotizacion_id));
+    const standaloneItems = visibleItems.filter((item) => item.cotizacion_id == null || !linkedQuoteIds.has(item.cotizacion_id));
+    const itemRows = (sourceItems: Item[]) => sourceItems.map((item) => [
       item.descripcion + (item.asumido_por === 'empresa' ? ' (descuento empresa)' : ''),
       String(item.cantidad),
       item.unidad,
       money(Number(item.costo_unitario), item.moneda),
       money(Number(item.cantidad) * Number(item.costo_unitario), item.moneda),
     ]);
+    const quoteItemRows = itemRows(quoteItems);
+    const standaloneItemRows = itemRows(standaloneItems);
     const quoteRows = linkedQuotes.flatMap((quote) => (quote.articulos || []).map((article) => {
       const quantity = Number(article.quantity) || 0;
       const unitPrice = Number(article.precio_final ?? article.unit_price) || 0;
       return [article.descripcion, String(quantity), 'unidad', money(unitPrice, quote.moneda), money(quantity * unitPrice, quote.moneda)];
     }));
+    const standaloneCurrencies = [...new Set(standaloneItems.map((item) => item.moneda))];
+    const standaloneTotals = standaloneCurrencies.map((currency) => {
+      const currencyItems = standaloneItems.filter((item) => item.moneda === currency);
+      const subtotal = currencyItems.reduce((sum, item) => sum + Number(item.cantidad) * Number(item.costo_unitario), 0);
+      const discountAmount = currencyItems.filter((item) => item.asumido_por === 'empresa').reduce((sum, item) => sum + Number(item.cantidad) * Number(item.costo_unitario), 0);
+      return { currency, subtotal, discountAmount, total: Math.max(0, subtotal - discountAmount) };
+    });
     const totalCurrencies = [...new Set([
-      ...totals.map((row) => row.currency),
+      ...standaloneTotals.map((row) => row.currency),
       ...linkedQuotes.map((quote) => quote.moneda),
       ...(order.cobrado != null ? ['GTQ' as const] : []),
     ])];
     if (!totalCurrencies.length) totalCurrencies.push('GTQ');
     const finalTotals = totalCurrencies.map((currency) => {
-      const itemTotal = totals.find((row) => row.currency === currency)?.total || 0;
+      const itemTotal = standaloneTotals.find((row) => row.currency === currency)?.total || 0;
       const quoteTotal = linkedQuotes.filter((quote) => quote.moneda === currency).reduce((sum, quote) => sum + Number(quote.total || 0), 0);
       const charged = currency === 'GTQ' ? Number(order.cobrado || 0) : 0;
       return { currency, itemTotal, quoteTotal, charged, total: itemTotal + quoteTotal + charged };
@@ -266,9 +278,10 @@ export default function OrderDetails({ order }: { order: Order }) {
     const workCurrency = finalTotals.some((row) => row.currency === 'GTQ') ? 'GTQ' : finalTotals[0].currency;
     const workCost = finalTotals.find((row) => row.currency === workCurrency)?.total || 0;
     const workRow = [order.trabajo_realizado?.trim() || 'Sin trabajo realizado registrado.', '', '', '', money(workCost, workCurrency)];
-    const tableRows = linkedQuotes.length
-      ? (itemizedRows.length ? itemizedRows : quoteRows)
-      : [workRow, ...itemizedRows];
+    const tableRows = [
+      ...(linkedQuotes.length ? (quoteItemRows.length ? quoteItemRows : quoteRows) : [workRow]),
+      ...standaloneItemRows,
+    ];
     autoTable(pdf, {
       startY: y,
       head: [['Trabajo / artículo', 'Cant.', 'Unidad', 'Costo unitario', 'Costo total']],
@@ -285,8 +298,8 @@ export default function OrderDetails({ order }: { order: Order }) {
     y = ensureSpace(30, y);
     const totalsX = pageW - margin - 70;
     for (const row of finalTotals) {
-      const itemSubtotal = totals.find((item) => item.currency === row.currency)?.subtotal || 0;
-      const itemDiscount = totals.find((item) => item.currency === row.currency)?.discountAmount || 0;
+      const itemSubtotal = standaloneTotals.find((item) => item.currency === row.currency)?.subtotal || 0;
+      const itemDiscount = standaloneTotals.find((item) => item.currency === row.currency)?.discountAmount || 0;
       pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9); pdf.setTextColor(50, 55, 65);
       pdf.text('Artículos', totalsX, y); pdf.text(money(itemSubtotal, row.currency), pageW - margin, y, { align: 'right' }); y += 6;
       if (itemDiscount > 0) {
