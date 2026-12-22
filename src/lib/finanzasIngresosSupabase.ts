@@ -154,8 +154,8 @@ export function crearAdaptadorIngresosSupabase(cliente: ClienteSupabaseFinanzas)
       if (!esISODate(desde) || !esISODate(hasta)) throw new Error('Rango de salidas no válido.');
       const respuesta = await cliente.from('instalaciones_salidas')
         .select(COLUMNAS_SALIDA)
-        .gte('fecha_fin', desde)
-        .lte('fecha_fin', hasta);
+        .gte('fecha_fin', inicioGuatemala(desde))
+        .lt('fecha_fin', inicioGuatemala(diaSiguiente(hasta)));
       return filas(respuesta).map(salidaDe);
     },
 
