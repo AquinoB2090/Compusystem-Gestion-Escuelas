@@ -80,6 +80,9 @@ export default async function FinanzasResumenPage({ searchParams }: { searchPara
       <article className="fin-card">
         <h2>Costos y gastos</h2>
         <div className="fin-kpi"><span>Costos</span><strong className="fin-mono">{quetzal(resumen.costos)}</strong></div>
+        {resumen.costosPorModulo.length > 0 ? <div className="fin-modulo-lista" style={{ marginTop: 10 }}>
+          {resumen.costosPorModulo.map((fila) => <div key={`costo-${fila.modulo}`}><span>{ETIQUETAS_MODULO[fila.modulo] ?? fila.modulo}</span><strong className="fin-mono">{quetzal(fila.monto)}</strong></div>)}
+        </div> : null}
         <div className="fin-kpi" style={{ marginTop: 12 }}><span>Gastos</span><strong className="fin-mono">{quetzal(resumen.gastos)}</strong></div>
       </article>
       <article className="fin-card">

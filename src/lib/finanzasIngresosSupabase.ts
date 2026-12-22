@@ -3,9 +3,12 @@
 import type { FinanzasOrigen } from './finanzas';
 import {
   CUENTAS_INGRESO,
+  CUENTA_COSTO_VENTAS,
   esISODate,
+  type AdaptadorCostosInstalaciones,
   type AdaptadorIngresos,
   type AsientoIngreso,
+  type CostoParaRegistrar,
   type IngresoParaRegistrar,
   type LiquidacionFuente,
   type SalidaFuente,
@@ -147,6 +150,56 @@ async function publicarAsiento(cliente: ClienteSupabaseFinanzas, asientoId: numb
   lanzarSiError(respuesta);
 }
 
+async function registrarMovimiento(
+  cliente: ClienteSupabaseFinanzas,
+  movimiento: { origenModulo: FinanzasOrigen; origenId: string; fecha: string; descripcion: string; monto: number; partidas: Array<{ cuentaCodigo: string; descripcion: string; debe: number; haber: number }>; },
+  cuentas: Record<string, number>,
+): Promise<number> {
+  const caja = cuentas[CUENTAS_INGRESO.caja];
+  const ingresos = cuentas[CUENTAS_INGRESO.ingresos];
+  const costoVentas = cuentas[CUENTA_COSTO_VENTAS];
+  if (caja === undefined) throw new Error('Falta la cuenta 1.01 del cat?logo de Finanzas.');
+  const partidas = movimiento.partidas.map((partida) => {
+    const cuentaId = partida.cuentaCodigo === CUENTAS_INGRESO.caja
+      ? caja
+      : partida.cuentaCodigo === CUENTAS_INGRESO.ingresos
+        ? ingresos
+        : partida.cuentaCodigo === CUENTA_COSTO_VENTAS
+          ? costoVentas
+          : null;
+    if (cuentaId === undefined || cuentaId === null) {
+      throw new Error(`Cuenta no permitida o faltante: ${partida.cuentaCodigo}.`);
+    }
+    return { cuenta_id: cuentaId, descripcion: partida.descripcion, debe: partida.debe, haber: partida.haber };
+  });
+  const respuesta = await cliente.rpc('finanzas_registrar_asiento', {
+    p_fecha: movimiento.fecha,
+    p_descripcion: movimiento.descripcion,
+    p_origen_modulo: movimiento.origenModulo,
+    p_origen_id: movimiento.origenId,
+    p_partidas: partidas,
+  });
+  if (respuesta.error) {
+    if (respuesta.error.code === '23505') {
+      const existente = await cliente.from('finanzas_asientos')
+        .select('id,estado')
+        .eq('origen_modulo', movimiento.origenModulo)
+        .eq('origen_id', movimiento.origenId)
+        .maybeSingle();
+      const fila = filaUnica(existente);
+      const asientoId = idPositivo(fila?.id);
+      if (asientoId !== null) {
+        if (texto(fila?.estado) !== 'contabilizado') await publicarAsiento(cliente, asientoId);
+        return asientoId;
+      }
+    }
+    lanzarSiError(respuesta);
+  }
+  const asientoId = idPositivo(respuesta.data);
+  if (asientoId === null) throw new Error('No se obtuvo el asiento registrado.');
+  return asientoId;
+}
+
 export function crearAdaptadorIngresosSupabase(cliente: ClienteSupabaseFinanzas): AdaptadorIngresos {
   return {
     async liquidaciones(desde, hasta) {
@@ -220,7 +273,7 @@ export function crearAdaptadorIngresosSupabase(cliente: ClienteSupabaseFinanzas)
     async cuentas() {
       const respuesta = await cliente.from('finanzas_cuentas')
         .select('codigo,id')
-        .in('codigo', [CUENTAS_INGRESO.caja, CUENTAS_INGRESO.ingresos]);
+        .in('codigo', [CUENTAS_INGRESO.caja, CUENTAS_INGRESO.ingresos, CUENTA_COSTO_VENTAS]);
       const resultado: Record<string, number> = {};
       for (const fila of filas(respuesta)) {
         const codigo = texto(fila.codigo);
@@ -242,53 +295,8 @@ export function crearAdaptadorIngresosSupabase(cliente: ClienteSupabaseFinanzas)
     },
 
     async registrar(ingreso: IngresoParaRegistrar, cuentas) {
-      const caja = cuentas[CUENTAS_INGRESO.caja];
-      const ingresos = cuentas[CUENTAS_INGRESO.ingresos];
-      if (caja === undefined || ingresos === undefined) {
-        throw new Error('Faltan las cuentas 1.01 y 4.01 del catálogo de Finanzas.');
-      }
-      const partidas = ingreso.partidas.map((partida) => {
-        const cuentaId = partida.cuentaCodigo === CUENTAS_INGRESO.caja
-          ? caja
-          : partida.cuentaCodigo === CUENTAS_INGRESO.ingresos
-            ? ingresos
-            : null;
-        if (cuentaId === null) throw new Error(`Cuenta no permitida en ingresos: ${partida.cuentaCodigo}.`);
-        return {
-          cuenta_id: cuentaId,
-          descripcion: partida.descripcion,
-          debe: partida.debe,
-          haber: partida.haber,
-        };
-      });
-      const respuesta = await cliente.rpc('finanzas_registrar_asiento', {
-        p_fecha: ingreso.fecha,
-        p_descripcion: ingreso.descripcion,
-        p_origen_modulo: ingreso.origenModulo,
-        p_origen_id: ingreso.origenId,
-        p_partidas: partidas,
-      });
-      if (respuesta.error) {
-        // Carrera/idempotencia: si otro proceso registró el mismo origen_id, reutilizarlo.
-        if (respuesta.error.code === '23505') {
-          const existente = await cliente.from('finanzas_asientos')
-            .select('id,estado')
-            .eq('origen_modulo', ingreso.origenModulo)
-            .eq('origen_id', ingreso.origenId)
-            .maybeSingle();
-          const fila = filaUnica(existente);
-          const asientoId = idPositivo(fila?.id);
-          if (asientoId !== null) {
-            if (texto(fila?.estado) !== 'contabilizado') await publicarAsiento(cliente, asientoId);
-            return asientoId;
-          }
-        }
-        lanzarSiError(respuesta);
-      }
-      const asientoId = idPositivo(respuesta.data);
-      if (asientoId === null) throw new Error('No se obtuvo el asiento registrado.');
-      // finanzas_registrar_asiento publica el asiento atómicamente dentro de la RPC.
-      return asientoId;
+      if (cuentas[CUENTAS_INGRESO.ingresos] === undefined) throw new Error('Faltan las cuentas 1.01 y 4.01 del cat?logo de Finanzas.');
+      return registrarMovimiento(cliente, ingreso, cuentas);
     },
 
     async publicar(asientoId) {
@@ -304,6 +312,61 @@ export function crearAdaptadorIngresosSupabase(cliente: ClienteSupabaseFinanzas)
       lanzarSiError(respuesta);
       const reversaId = idPositivo(respuesta.data);
       if (reversaId === null) throw new Error('No se obtuvo la reversión registrada.');
+      return reversaId;
+    },
+  };
+}
+
+export function crearAdaptadorCostosInstalacionesSupabase(cliente: ClienteSupabaseFinanzas): AdaptadorCostosInstalaciones {
+  return {
+    async salidas(desde, hasta) {
+      if (!esISODate(desde) || !esISODate(hasta)) throw new Error('Rango de salidas no v?lido.');
+      const filasResultado = await listarTodasLasFilas((inicio, fin) =>
+        cliente.from('instalaciones_salidas')
+          .select(COLUMNAS_SALIDA)
+          .gte('fecha_fin', inicioGuatemala(desde))
+          .lt('fecha_fin', inicioGuatemala(diaSiguiente(hasta)))
+          .order('fecha_fin', { ascending: true })
+          .order('id', { ascending: true })
+          .range(inicio, fin),
+      );
+      return filasResultado.map(salidaDe);
+    },
+    async salidaPorId(id) {
+      const respuesta = await cliente.from('instalaciones_salidas').select(COLUMNAS_SALIDA).eq('id', id).maybeSingle();
+      const fila = filaUnica(respuesta);
+      return fila ? salidaDe(fila) : null;
+    },
+    async cuentas() {
+      const respuesta = await cliente.from('finanzas_cuentas').select('codigo,id').in('codigo', [CUENTAS_INGRESO.caja, CUENTA_COSTO_VENTAS]);
+      const resultado: Record<string, number> = {};
+      for (const fila of filas(respuesta)) {
+        const codigo = texto(fila.codigo);
+        const id = idPositivo(fila.id);
+        if (codigo && id !== null) resultado[codigo] = id;
+      }
+      return resultado;
+    },
+    async asientos(modulos) {
+      const filasResultado = await listarTodasLasFilas((inicio, fin) =>
+        cliente.from('finanzas_asientos')
+          .select(COLUMNAS_ASIENTO)
+          .in('origen_modulo', [...modulos])
+          .order('id', { ascending: true })
+          .range(inicio, fin),
+      );
+      return filasResultado.map(asientoDe);
+    },
+    async registrar(costo: CostoParaRegistrar, cuentas) {
+      if (cuentas[CUENTA_COSTO_VENTAS] === undefined) throw new Error('Falta la cuenta 5.01 del cat?logo de Finanzas.');
+      return registrarMovimiento(cliente, costo, cuentas);
+    },
+    async publicar(asientoId) { await publicarAsiento(cliente, asientoId); },
+    async revertir(asientoId, fecha, motivo) {
+      const respuesta = await cliente.rpc('finanzas_revertir_asiento', { p_asiento_id: asientoId, p_fecha: fecha, p_motivo: motivo });
+      lanzarSiError(respuesta);
+      const reversaId = idPositivo(respuesta.data);
+      if (reversaId === null) throw new Error('No se obtuvo la reversi?n registrada.');
       return reversaId;
     },
   };

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { crearAdaptadorIngresosSupabase } from "../src/lib/finanzasIngresosSupabase";
+import { crearAdaptadorCostosInstalacionesSupabase, crearAdaptadorIngresosSupabase } from "../src/lib/finanzasIngresosSupabase";
 
 type Respuesta = { data: unknown; error: { message: string } | null };
 
@@ -253,4 +253,42 @@ test("registrar trata 23505 como idempotente y reutiliza el asiento existente", 
 
   assert.equal(id, 77);
   assert.equal(registrarLlamadas, 1);
+});
+
+
+test("adaptador de costos de instalaciones registra cargo 5.01 y abono 1.01", async () => {
+  let rpcArgs: any = null;
+  const cliente = {
+    from(tabla: string) {
+      return crearConsulta({ data: [], error: null });
+    },
+    async rpc(funcion: string, args: any) {
+      rpcArgs = { funcion, args };
+      return { data: 901, error: null };
+    },
+  };
+
+  const adaptador = crearAdaptadorCostosInstalacionesSupabase(cliente as any);
+  const id = await adaptador.registrar({
+    origenModulo: "instalacion",
+    origenBase: "instalacion:costo-salida:33",
+    origenId: "instalacion:costo-salida:33:v1:abc",
+    fecha: "2026-12-21",
+    descripcion: "Costo de instalaci?n OT-33",
+    monto: 100,
+    moneda: "GTQ",
+    version: 1,
+    partidas: [
+      { cuentaCodigo: "5.01", descripcion: "Costo de instalaci?n OT-33", debe: 100, haber: 0 },
+      { cuentaCodigo: "1.01", descripcion: "Pago de costo de instalaci?n", debe: 0, haber: 100 },
+    ],
+  }, { "1.01": 101, "5.01": 501 });
+
+  assert.equal(id, 901);
+  assert.equal(rpcArgs.funcion, "finanzas_registrar_asiento");
+  assert.equal(rpcArgs.args.p_origen_modulo, "instalacion");
+  assert.deepEqual(rpcArgs.args.p_partidas, [
+    { cuenta_id: 501, descripcion: "Costo de instalaci?n OT-33", debe: 100, haber: 0 },
+    { cuenta_id: 101, descripcion: "Pago de costo de instalaci?n", debe: 0, haber: 100 },
+  ]);
 });

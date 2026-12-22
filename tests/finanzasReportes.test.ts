@@ -48,7 +48,7 @@ test("el balance general cuadra activo contra pasivo, capital y utilidad", () =>
   assert.equal(balance.cuadra, true);
 });
 
-test("el resumen agrupa ingresos por módulo y aparta ahorro sobre la utilidad neta", () => {
+test("el resumen agrupa ingresos por m?dulo y aparta ahorro sobre la utilidad neta", () => {
   const filas = [
     mayor("ingreso", 0, 800, "escuelas"),
     mayor("ingreso", 0, 200, "instalacion"),
@@ -70,6 +70,20 @@ test("el resumen agrupa ingresos por módulo y aparta ahorro sobre la utilidad n
   assert.equal(resumenDesdeMayor(filas, 20).porcentajeAhorro, 20);
 });
 
+
+test("el resumen agrupa costos por m?dulo para mostrar costos de instalaciones", () => {
+  const filas = [
+    mayor("ingreso", 0, 800, "instalacion"),
+    mayor("costo", 250, 0, "instalacion"),
+    mayor("costo", 50, 0, "manual"),
+  ];
+  const resumen = resumenDesdeMayor(filas, 20);
+  assert.equal(resumen.costos, 300);
+  const inst = resumen.costosPorModulo.find((fila) => fila.modulo === "instalacion");
+  const manual = resumen.costosPorModulo.find((fila) => fila.modulo === "manual");
+  assert.equal(inst?.monto, 250);
+  assert.equal(manual?.monto, 50);
+});
 test("el ahorro sugerido es cero cuando la utilidad neta es negativa", () => {
   const filas = [mayor("ingreso", 0, 100), mayor("gasto", 250, 0)];
   assert.equal(resumenDesdeMayor(filas, 20).ahorroSugerido, 0);

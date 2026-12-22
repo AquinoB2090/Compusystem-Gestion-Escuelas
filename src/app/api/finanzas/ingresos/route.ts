@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { fechaActualGuatemala, sincronizarIngresosPorRango, validarRango } from '@/lib/finanzasIngresos';
-import { crearAdaptadorIngresosSupabase, type ClienteSupabaseFinanzas } from '@/lib/finanzasIngresosSupabase';
+import { fechaActualGuatemala, sincronizarCostosInstalacionesPorRango, sincronizarIngresosPorRango, validarRango } from '@/lib/finanzasIngresos';
+import { crearAdaptadorCostosInstalacionesSupabase, crearAdaptadorIngresosSupabase, type ClienteSupabaseFinanzas } from '@/lib/finanzasIngresosSupabase';
 
 // Sincronización manual por rango. Sin interfaz de Fase 3 y sin SQL externo a las RPC de Fase 1.
 export async function POST(request: Request) {
@@ -26,16 +26,24 @@ export async function POST(request: Request) {
   if (errorRango) return NextResponse.json({ error: errorRango }, { status: 400 });
 
   try {
-    const adaptador = crearAdaptadorIngresosSupabase(supabase as unknown as ClienteSupabaseFinanzas);
+    const cliente = supabase as unknown as ClienteSupabaseFinanzas;
+    const adaptador = crearAdaptadorIngresosSupabase(cliente);
+    const adaptadorCostos = crearAdaptadorCostosInstalacionesSupabase(cliente);
     // Criterio conservador M1: no retrofechar ni alterar el asiento original.
-    // La reversión se fecha hoy (Guatemala, periodo vigente). Si no hay periodo abierto para hoy,
+    // La reversi?n se fecha hoy (Guatemala, periodo vigente). Si no hay periodo abierto para hoy,
     // la RPC rechaza sin mutar nada y se devuelve mensaje operativo para abrir periodo vigente.
+    const fechaReversion = fechaActualGuatemala();
     const resultado = await sincronizarIngresosPorRango(adaptador, {
       desde,
       hasta,
-      fechaReversion: fechaActualGuatemala(),
+      fechaReversion,
     });
-    return NextResponse.json({ resultado });
+    const costos = await sincronizarCostosInstalacionesPorRango(adaptadorCostos, {
+      desde,
+      hasta,
+      fechaReversion,
+    });
+    return NextResponse.json({ resultado, costos });
   } catch (error) {
     const mensaje = error instanceof Error ? error.message : 'No se pudo sincronizar los ingresos.';
     const cerrado = /periodo|cerrad/i.test(mensaje);
