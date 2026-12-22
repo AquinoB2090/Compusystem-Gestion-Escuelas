@@ -1,7 +1,3 @@
-'use client';
-
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { quetzal } from '@/lib/finanzasReportes';
 
@@ -26,39 +22,7 @@ export default function DashboardSyncBanner({
   montoPendienteCosto,
   contabilizadosCount,
 }: EstadoSincronizacionProps) {
-  const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [aviso, setAviso] = useState('');
-
   const hayPendientes = pendientesIngreso > 0 || pendientesCosto > 0;
-
-  async function sincronizar() {
-    setBusy(true);
-    setError('');
-    setAviso('');
-    try {
-      const respuesta = await fetch('/api/finanzas/ingresos', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ desde, hasta }),
-      });
-      const cuerpo = await respuesta.json().catch(() => null);
-      if (!respuesta.ok) throw new Error(cuerpo?.error || 'No se pudo sincronizar el periodo.');
-      const ingresos = cuerpo?.resultado ?? {};
-      const costos = cuerpo?.costos ?? {};
-      const partes = [
-        `Ingresos: ${ingresos.registros ?? 0} nuevos, ${ingresos.omitidos ?? 0} ya al día${ingresos.reversiones ? `, ${ingresos.reversiones} reversiones` : ''}`,
-        `Costos de Instalaciones: ${costos.registros ?? 0} nuevos, ${costos.omitidos ?? 0} ya al día${costos.reversiones ? `, ${costos.reversiones} reversiones` : ''}`,
-      ];
-      setAviso(`Sincronización completada. ${partes.join(' · ')}.`);
-      router.refresh();
-    } catch (fallo) {
-      setError(fallo instanceof Error ? fallo.message : 'No se pudo sincronizar el periodo.');
-    } finally {
-      setBusy(false);
-    }
-  }
 
   const estadoClase = hayPendientes
     ? (periodoAbierto ? 'fin-sync-pendiente' : 'fin-sync-cerrado')
@@ -94,24 +58,11 @@ export default function DashboardSyncBanner({
         </div>
       </div>
 
-      <div className="fin-sync-actions">
-        {!periodoAbierto ? (
-          <Link href="/finanzas/contabilidad" className="fin-boton-secundario">
-            Gestionar periodos
-          </Link>
-        ) : null}
-        <button
-          type="button"
-          className={hayPendientes && periodoAbierto ? 'fin-boton' : 'fin-boton-secundario'}
-          disabled={busy}
-          onClick={() => void sincronizar()}
-        >
-          {busy ? 'Sincronizando…' : hayPendientes ? 'Sincronizar ahora' : 'Volver a verificar'}
-        </button>
-      </div>
-
-      {error ? <p className="fin-aviso fin-error fin-sync-msg">{error}</p> : null}
-      {aviso ? <p className="fin-aviso fin-nota fin-sync-msg">{aviso}</p> : null}
+      {!periodoAbierto ? (
+        <Link href="/finanzas/contabilidad" className="fin-boton-secundario">
+          Gestionar periodos
+        </Link>
+      ) : null}
     </section>
   );
 }
