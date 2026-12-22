@@ -84,8 +84,8 @@ function crearSesion(opts: {
     async rpc(funcion: string, args?: Record<string, unknown>) {
       opts.rpcCalls?.push({ funcion, args: args ?? {} });
       if (opts.rpcImpl) return await opts.rpcImpl(funcion, args ?? {});
-      if (funcion === 'finanzas_registrar_asiento') return respuesta(77);
-      if (funcion === 'finanzas_revertir_asiento') return respuesta(88);
+      if (funcion === 'finanzas_registrar_asiento' || funcion === 'finanzas_registrar_asiento_evento') return respuesta(77);
+      if (funcion === 'finanzas_revertir_asiento' || funcion === 'finanzas_revertir_asiento_evento') return respuesta(88);
       return respuesta(null);
     },
   };
@@ -133,22 +133,44 @@ test('ventas autorizado registra ingreso de librer?a usando sesion y sin monto d
   assert.deepEqual(partidas.map((p) => [p.debe, p.haber]), [[125.5, 0], [0, 125.5]]);
 });
 
+test('el evento usa RPC de servidor restringida y conserva el actor validado por sesi?n', async () => {
+  const sessionCalls: Array<{ funcion: string; args: Record<string, unknown> }> = [];
+  const serviceCalls: Array<{ funcion: string; args: Record<string, unknown> }> = [];
+  const session = crearSesion({ rol: 'ventas', fuenteExiste: true, venta: { id: 15, numero: 8, total: 125.5, estado: 'activa', creado_en: '2026-06-10T15:00:00.000Z' }, asientos: [], rpcCalls: sessionCalls });
+  const service = crearSesion({ rol: null, fuenteExiste: true, venta: { id: 15, numero: 8, total: 125.5, estado: 'activa', creado_en: '2026-06-10T15:00:00.000Z' }, asientos: [], rpcCalls: serviceCalls });
+  const r = await ejecutarEventoFinanzasServidor(session as any, 'libreria', 15, { clienteFinanzas: service as any });
+  assert.deepEqual(r, { ok: true, aviso: null });
+  assert.equal(sessionCalls.length, 0);
+  assert.equal(serviceCalls[0].funcion, 'finanzas_registrar_asiento_evento');
+  assert.equal(serviceCalls[0].args.p_actor_id, 'u1');
+});
+
 test('venta anulada dispara reversion (no registra ingreso nuevo)', async () => {
+  const sessionCalls: Array<{ funcion: string; args: Record<string, unknown> }> = [];
   const rpcCalls: Array<{ funcion: string; args: Record<string, unknown> }> = [];
+  const session = crearSesion({
+    rol: 'ventas', fuenteExiste: true,
+    venta: { id: 15, numero: 8, total: 125.5, estado: 'anulada', creado_en: '2026-06-10T15:00:00.000Z' },
+    asientos: [{ id: 77, fecha: '2026-06-10', descripcion: 'Venta', origen_modulo: 'libreria', origen_id: 'libreria:venta:15', estado: 'contabilizado' }],
+    rpcCalls: sessionCalls,
+  });
+  const service = crearSesion({
+    rol: null, fuenteExiste: true,
+    venta: { id: 15, numero: 8, total: 125.5, estado: 'anulada', creado_en: '2026-06-10T15:00:00.000Z' },
+    asientos: [{ id: 77, fecha: '2026-06-10', descripcion: 'Venta', origen_modulo: 'libreria', origen_id: 'libreria:venta:15', estado: 'contabilizado' }],
+    rpcCalls,
+  });
   const r = await ejecutarEventoFinanzasServidor(
-    crearSesion({
-      rol: 'ventas', fuenteExiste: true,
-      venta: { id: 15, numero: 8, total: 125.5, estado: 'anulada', creado_en: '2026-06-10T15:00:00.000Z' },
-      asientos: [{ id: 77, fecha: '2026-06-10', descripcion: 'Venta', origen_modulo: 'libreria', origen_id: 'libreria:venta:15', estado: 'contabilizado' }],
-      rpcCalls,
-    }) as any,
+    session as any,
     'libreria',
     15,
-    { obtenerFechaReversion: () => '2026-06-11' },
+    { obtenerFechaReversion: () => '2026-06-11', clienteFinanzas: service as any },
   );
   assert.deepEqual(r, { ok: true, aviso: null });
+  assert.equal(sessionCalls.length, 0);
   assert.equal(rpcCalls.length, 1);
-  assert.equal(rpcCalls[0].funcion, 'finanzas_revertir_asiento');
+  assert.equal(rpcCalls[0].funcion, 'finanzas_revertir_asiento_evento');
+  assert.equal(rpcCalls[0].args.p_actor_id, 'u1');
   assert.equal(rpcCalls[0].args.p_asiento_id, 77);
 });
 

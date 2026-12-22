@@ -1,39 +1,38 @@
-# M2: autocontabilizaci?n de eventos de ventas/instalaciones (rol ventas)
+# M2: autocontabilizacion segura de eventos (rol ventas)
 
 ## Problema
-Las RPC de Finanzas de Fase 1 (`finanzas_registrar_asiento`, `finanzas_publicar_asiento`, `finanzas_revertir_asiento`) exig?an un perfil activo con rol `admin`. Los eventos operativos disparados por usuarios con rol `ventas` (venta/confirmaci?n/anulaci?n en Librer?a, cobros/consumos/liquidaciones de Escuelas, finalizar/cobrar/cambiar/eliminar salida de Instalaciones) llamaban estas RPC desde cliente y fallaban silenciosamente, dejando el ingreso/costo confirmado sin asiento contable (solo aviso en UI).
 
-## Correcci?n aplicada (c?digo, en esta rama)
-- Nuevo endpoint servidor `POST /api/finanzas/evento` (`src/app/api/finanzas/evento/route.ts`) + helper `src/lib/finanzasEventoServidor.ts`:
-  - Autentica la sesi?n y autoriza solo roles `admin` o `ventas` activos.
-  - Acepta ?nicamente `{ modulo, id }` (m?dulo permitido + id entero positivo). **Nunca acepta importes/montos/fechas contables del cliente**.
-  - Verifica existencia/acceso del registro origen con la sesi?n del usuario (RLS) en `liquidaciones_clientes` / `libreria_ventas` / `instalaciones_salidas`. Un usuario `ventas` no puede disparar IDs inexistentes/no visibles; `admin` s? puede (caso regularizaci?n/reversi?n hu?rfana).
-  - Calcula y registra/revierte el asiento leyendo la BD por evento (`sincronizarIngresoPorEvento` / `sincronizarCostoInstalacionPorEvento`) usando la sesi?n autenticada (no service role) para preservar `auth.uid()`/auditor?a y RLS.
-  - Devuelve aviso estructurado; **no lanza error bloqueante para la operaci?n fuente**.
-- `src/lib/finanzasEventos.ts`: ahora notifica v?a `fetch('/api/finanzas/evento')` (sin credenciales de servicio en cliente, sin montos). Captura errores y devuelve aviso de regularizaci?n; no bloquea la operaci?n original.
-- `src/app/api/libreria/route.ts`: las confirmaciones/anulaciones de venta de Librer?a (flujo servidor) usan `ejecutarEventoFinanzasServidor` y mantienen la respuesta con `finanzas` aviso sin bloquear la venta.
-- Los disparadores de UI existentes (`AdminClients.tsx`, `AdminExtras.tsx`, `instalaciones/salidas/salidas-manager.tsx`) siguen usando `notificarIngresoFinanzas` (misma firma) y ya no dependen de privilegio RPC admin en cliente.
+Las operaciones hechas por usuarios con rol `ventas` deben generar los asientos de Finanzas sin bloquear la operacion original. Las RPC generales de Finanzas siguen siendo solo para administradores autenticados. No se permite que un cliente invoque las RPC de registro con importes elegidos por el usuario.
 
-## Migraci?n requerida (debe aplicar el due?o; NO aplicada)
-Aplicar:
+## Correccion aplicada
+
+- `POST /api/finanzas/evento` recibe unicamente `{ modulo, id }`, autentica al usuario, valida que tenga perfil activo `admin` o `ventas` y comprueba acceso al origen con la sesion del usuario y sus politicas RLS.
+- El servidor lee importes, fechas y estado desde Supabase. Cuando existe la clave secreta del servidor, usa un cliente `service_role` privado solo para la lectura/registro financiero; nunca se envia al navegador.
+- Las RPC `finanzas_*_evento` solo aceptan `service_role`, verifican que el actor indicado tenga perfil activo y sea `admin` o `ventas`, y fijan `auth.uid()` al actor ya validado para conservar `creado_por` y `contabilizado_por`.
+- Las RPC generales `finanzas_registrar_asiento`, `finanzas_publicar_asiento` y `finanzas_revertir_asiento` permanecen admin-only para clientes autenticados. Un usuario `ventas` no tiene lectura directa de cuentas, asientos o partidas.
+- La ruta de Libreria tambien usa la operacion de servidor para contabilizar ventas/anulaciones. Los avisos de Finanzas no bloquean la venta.
+- Los eventos de Escuelas e Instalaciones usan el endpoint del servidor. Las reversiones se registran por RPC sin editar el asiento original.
+
+## Migracion requerida (no aplicada)
+
+Aplicar manualmente en Supabase:
+
 - `supabase/migrations/20261222120000_finanzas_rpc_roles_ventas.sql`
 
-Qu? hace:
-- Reemplaza `finanzas_registrar_asiento`, `finanzas_publicar_asiento`, `finanzas_revertir_asiento` para permitir ejecuci?n a `admin` o `ventas` **solo cuando `origen_modulo` es `escuelas|libreria|instalacion`**. Los asientos manuales siguen siendo admin-only.
-- Permite tambi?n `service_role` solo para esos or?genes operativos (defensa en profundidad).
-- Agrega pol?ticas RLS de **lectura** (`select`) para `ventas` (y admin) sobre `finanzas_cuentas`, `finanzas_asientos`, `finanzas_partidas`, necesarias para que la sincronizaci?n autom?tica lea cat?logo/asientos existentes. No otorga insert/update/delete directo.
+La migracion actualiza permisos de las RPC generales, agrega tres RPC de evento restringidas a `service_role` y elimina cualquier politica de lectura adicional para ventas. No cambia tablas ni datos operativos.
 
-Rollback (NO aplicar salvo incidente; revierte al estado Fase 1 admin-only):
+Rollback manual, solo si se necesita restaurar el estado admin-only de Fase 1:
+
 - `supabase/migrations/20261222120000_finanzas_rpc_roles_ventas.rollback.sql`
 
-Orden sugerido de aplicaci?n:
-1. Revisar diff SQL.
-2. Aplicar `20261222120000_finanzas_rpc_roles_ventas.sql` en Supabase (SQL editor/migraciones del proyecto) en ventana controlada.
-3. Validar con un usuario `ventas`: confirmar venta Librer?a / cobrar liquidaci?n / finalizar instalaci?n con invertido y verificar en Finanzas que se gener? el asiento (y que anulaci?n/eliminaci?n lo revierte).
+## Validacion operativa
 
-## Limitaciones / notas concretas
-- **Sin migraci?n aplicada, el rol `ventas` seguir? sin poder contabilizar** (la RPC actual rechaza). El c?digo nuevo mostrar? aviso de regularizaci?n pero la operaci?n fuente no se bloquea.
-- La sincronizaci?n server-side usa la **sesi?n autenticada** (requiere cookies/sesi?n v?lida). No usa `SUPABASE_SERVICE_ROLE_KEY` para preservar auditor?a (`creado_por`/`contabilizado_por` = usuario real).
-- Sigue existiendo la regla contable de periodo abierto: si el periodo est? cerrado, el asiento queda pendiente y se informa aviso para regularizaci?n manual por admin (sin retrofecha ni alteraci?n del asiento original).
-- No se modific? Taller ni se ejecutaron escrituras en Supabase/Vercel. No se aplicaron migraciones.
-- Validaci?n contable/fiscal del mapeo de cuentas/IVA sigue pendiente de contador (fuera de alcance).
+Despues de aplicar la migracion y desplegar el codigo, probar con un usuario `ventas`: confirmar una venta de Libreria y finalizar una salida de Instalaciones con cobro e invertido. Verificar los asientos de ingreso/costo, y que anular o modificar el origen cree reversiones. Si no hay periodo contable abierto, el evento muestra un aviso y la regularizacion queda pendiente para un administrador.
+
+## Limites
+
+- Sin la migracion, el rol `ventas` no puede ejecutar las nuevas RPC protegidas. El codigo muestra un aviso y conserva la operacion original; un administrador puede regularizarla luego.
+- Si falta `SUPABASE_SECRET_KEY` o `SUPABASE_SERVICE_ROLE_KEY`, el evento intenta usar la sesion autenticada; para `ventas` la RPC lo rechazara y se mostrara el aviso de regularizacion.
+- Los periodos contables deben estar abiertos para publicar/revertir. No hay retrofechado automatico.
+- No se aplicaron migraciones ni se escribieron datos en Supabase/Vercel. No se modifico Taller.
+- El plan de cuentas y el tratamiento fiscal siguen pendientes de validacion por contador.
