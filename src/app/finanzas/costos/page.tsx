@@ -44,7 +44,7 @@ export default async function CostosPage() {
       .order('fecha', { ascending: false }).order('asiento_id', { ascending: false }).limit(500),
   ]);
   const error = cuentas.error || costos.error || costosMayor.error;
-  if (error) return <p className="fin-aviso fin-error">No se pudo cargar la secci?n de costos. Int?ntalo de nuevo.</p>;
+  if (error) return <p className="fin-aviso fin-error">No se pudo cargar la sección de costos. Inténtalo de nuevo.</p>;
   const opciones = ((cuentas.data ?? []) as unknown as CuentaCatalogo[]).map((cuenta) => ({
     id: Number(cuenta.id),
     codigo: cuenta.codigo,
@@ -74,7 +74,7 @@ export default async function CostosPage() {
   return <div className="fin-seccion">
     <RegistrosManager
       titulo="Costos"
-      descripcion="Registra costos manuales del periodo con fecha, descripci?n, monto y cuenta de costo. El alta genera su asiento ligado a caja. Los costos autom?ticos de Instalaciones se muestran aparte y provienen del libro mayor, sin duplicar registros manuales."
+      descripcion="Registra costos manuales del periodo con fecha, descripción, monto y cuenta de costo. El alta genera su asiento ligado a caja. Los costos automáticos de Instalaciones se muestran aparte y provienen del libro mayor, sin duplicar registros manuales."
       endpoint="/api/finanzas/costos"
       claveLista="costos"
       columnas={{ fecha: 'Fecha', monto: 'Monto' }}
@@ -86,15 +86,15 @@ export default async function CostosPage() {
 
     <section className="fin-card" aria-label="Costos de instalaciones derivados del libro mayor">
       <h2>Costos de Instalaciones (derivados del libro mayor)</h2>
-      <p className="fin-nota-pie" style={{ marginTop: 0 }}>Se listan asientos de costo del m?dulo Instalaciones contabilizados en el libro mayor. No se duplican en <code>finanzas_costos</code> manuales.</p>
+      <p className="fin-nota-pie" style={{ marginTop: 0 }}>Se listan asientos de costo del módulo Instalaciones contabilizados en el libro mayor. No se duplican en <code>finanzas_costos</code> manuales.</p>
       {derivadosInstalaciones.length ? <div className="fin-tabla-wrap"><table className="fin-tabla">
-        <thead><tr><th>Fecha</th><th>Descripci?n</th><th>Monto</th><th>Cuenta</th><th>Origen</th><th>Asiento</th></tr></thead>
+        <thead><tr><th>Fecha</th><th>Descripción</th><th>Monto</th><th>Cuenta</th><th>Origen</th><th>Asiento</th></tr></thead>
         <tbody>{derivadosInstalaciones.map((fila) => <tr key={`${fila.asiento_id}-${fila.origen_id}-${fila.cuenta_codigo}`}>
           <td className="fin-mono">{fila.fecha}</td>
           <td>{fila.descripcion}</td>
           <td className="fin-mono">{quetzal(fila.monto)}</td>
           <td>{fila.cuenta_codigo} {fila.cuenta_nombre}</td>
-          <td>{ETIQUETAS_MODULO[fila.origen_modulo] ?? fila.origen_modulo}<small> ? {fila.origen_id}</small></td>
+          <td>{ETIQUETAS_MODULO[fila.origen_modulo] ?? fila.origen_modulo}<small> · {fila.origen_id}</small></td>
           <td className="fin-mono">#{fila.asiento_id}</td>
         </tr>)}</tbody>
       </table></div> : <p className="fin-vacio">No hay costos de Instalaciones contabilizados en el libro mayor.</p>}
@@ -102,15 +102,15 @@ export default async function CostosPage() {
 
     {otrosDerivados.length ? <section className="fin-card" aria-label="Otros costos derivados del libro mayor">
       <h2>Otros costos contabilizados (libro mayor)</h2>
-      <p className="fin-nota-pie" style={{ marginTop: 0 }}>Costos de otros m?dulos/or?genes visibles en el libro mayor (solo lectura).</p>
+      <p className="fin-nota-pie" style={{ marginTop: 0 }}>Costos de otros módulos/orígenes visibles en el libro mayor (solo lectura).</p>
       <div className="fin-tabla-wrap"><table className="fin-tabla">
-        <thead><tr><th>Fecha</th><th>Descripci?n</th><th>Monto</th><th>Cuenta</th><th>Origen</th><th>Asiento</th></tr></thead>
+        <thead><tr><th>Fecha</th><th>Descripción</th><th>Monto</th><th>Cuenta</th><th>Origen</th><th>Asiento</th></tr></thead>
         <tbody>{otrosDerivados.map((fila) => <tr key={`${fila.asiento_id}-${fila.origen_id}-${fila.cuenta_codigo}-otro`}>
           <td className="fin-mono">{fila.fecha}</td>
           <td>{fila.descripcion}</td>
           <td className="fin-mono">{quetzal(fila.monto)}</td>
           <td>{fila.cuenta_codigo} {fila.cuenta_nombre}</td>
-          <td>{ETIQUETAS_MODULO[fila.origen_modulo] ?? fila.origen_modulo}<small> ? {fila.origen_id}</small></td>
+          <td>{ETIQUETAS_MODULO[fila.origen_modulo] ?? fila.origen_modulo}<small> · {fila.origen_id}</small></td>
           <td className="fin-mono">#{fila.asiento_id}</td>
         </tr>)}</tbody>
       </table></div>

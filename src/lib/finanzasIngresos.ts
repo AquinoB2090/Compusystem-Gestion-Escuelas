@@ -246,7 +246,7 @@ function partidasCobro(monto: number, descripcion: string): PartidaIngreso[] {
 function partidasCostoInstalacion(monto: number, descripcion: string): PartidaIngreso[] {
   return [
     { cuentaCodigo: CUENTA_COSTO_VENTAS, descripcion, debe: monto, haber: 0 },
-    { cuentaCodigo: CUENTAS_INGRESO.caja, descripcion: 'Pago de costo de instalaci?n', debe: 0, haber: monto },
+    { cuentaCodigo: CUENTAS_INGRESO.caja, descripcion: 'Pago de costo de instalación', debe: 0, haber: monto },
   ];
 }
 
@@ -302,7 +302,7 @@ export function costoDesdeSalida(row: SalidaFuente): CostoContable | null {
   const monto = montoPositivo(row.invertido);
   if (!fecha || !monto) return null;
   const numero = texto(row.numero, 40) || String(row.id);
-  const descripcion = `Costo de instalaci?n ${numero}`;
+  const descripcion = `Costo de instalación ${numero}`;
   return {
     origenModulo: 'instalacion',
     origenBase: baseOrigenCostoInstalacion(row.id),
@@ -323,7 +323,7 @@ function planificarMovimientos<T extends MovimientoPlanificable>(
   fechaReversion: string,
   construir: (deseado: T, origenId: string, version: number) => unknown,
 ): Array<{ tipo: 'registrar'; movimiento: unknown } | { tipo: 'publicar'; asientoId: number; origenBase: string } | { tipo: 'revertir'; asientoId: number; fecha: string; motivo: string; origenBase: string } | { tipo: 'omitir'; origenBase: string; asientoId: number }> {
-  if (!esISODate(fechaReversion)) throw new Error('La fecha de reversi?n no es v?lida.');
+  if (!esISODate(fechaReversion)) throw new Error('La fecha de reversión no es válida.');
   const revertidos = new Set<number>();
   for (const asiento of asientos) {
     if (asiento.reversaDeId !== null) revertidos.add(asiento.reversaDeId);
@@ -344,7 +344,7 @@ function planificarMovimientos<T extends MovimientoPlanificable>(
     const borradorPendiente = firma ? relevantes.find((asiento) => asiento.estado === 'borrador' && versionDesdeOrigenId(asiento.origenId, base)?.firma === firma) : undefined;
     for (const asiento of activos) {
       if (asiento.id === yaContabilizado?.id) continue;
-      acciones.push({ tipo: 'revertir', asientoId: asiento.id, fecha: fechaReversion, motivo: deseado ? `El origen ${base} cambi?; se revierte la versi?n anterior antes de registrar la nueva.` : `El movimiento de origen ${base} dej? de aplicar; se revierte el ingreso contabilizado.`, origenBase: base });
+      acciones.push({ tipo: 'revertir', asientoId: asiento.id, fecha: fechaReversion, motivo: deseado ? `El origen ${base} cambió; se revierte la versión anterior antes de registrar la nueva.` : `El movimiento de origen ${base} dejó de aplicar; se revierte el ingreso contabilizado.`, origenBase: base });
     }
     if (!deseado) continue;
     if (yaContabilizado) { acciones.push({ tipo: 'omitir', origenBase: base, asientoId: yaContabilizado.id }); continue; }
@@ -505,7 +505,7 @@ export async function sincronizarIngresoPorEvento(
   opciones: OpcionesEvento,
 ): Promise<ResultadoIngresos> {
   if (!MODULOS_INGRESO.includes(opciones.modulo) || !esEnteroPositivo(opciones.id)) {
-    throw new Error('El evento de finanzas no es v?lido.');
+    throw new Error('El evento de finanzas no es válido.');
   }
   if (!esISODate(opciones.fechaReversion)) throw new Error('La fecha de reversi?n no es v?lida.');
 
@@ -530,7 +530,7 @@ export async function sincronizarCostoInstalacionPorEvento(
   adaptador: AdaptadorCostosInstalaciones,
   opciones: { id: number; fechaReversion: string },
 ): Promise<ResultadoCostos> {
-  if (!esEnteroPositivo(opciones.id)) throw new Error('El evento de finanzas no es v?lido.');
+  if (!esEnteroPositivo(opciones.id)) throw new Error('El evento de finanzas no es válido.');
   if (!esISODate(opciones.fechaReversion)) throw new Error('La fecha de reversi?n no es v?lida.');
   const [fila, asientos] = await Promise.all([
     adaptador.salidaPorId(opciones.id),
