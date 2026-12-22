@@ -6,7 +6,7 @@ import { createClient as crearClienteServicio, type SupabaseClient } from '@supa
 import { createClient } from '@/lib/supabase/server';
 import { esISODate } from './finanzasIngresos';
 
-type SesionFinanzas = Awaited<ReturnType<typeof createClient>>;
+export type SesionFinanzas = Awaited<ReturnType<typeof createClient>>;
 type ClienteServicio = SupabaseClient;
 
 export type AccesoFinanzas =

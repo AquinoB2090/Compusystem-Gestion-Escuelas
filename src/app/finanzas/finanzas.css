@@ -38,7 +38,7 @@
 .fin-pestana{padding:8px 12px;border:1px solid #d5dce6;border-radius:999px;background:#fff;color:#3c4b5e;font-size:11px;font-weight:700;cursor:pointer}
 .fin-input-real{width:120px;padding:6px 8px;border:1px solid #d5dce6;border-radius:7px;font-size:11px}
 .fin-pestana.active{background:#2454ac;border-color:#2454ac;color:#fff}
-.fin-controles{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
+.fin-controles{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
 .fin-nota-pie{color:#7b8796;font-size:10px;line-height:1.6}
 .fin-forma{display:grid;gap:12px;padding:16px;border:1px solid #e0e6ee;border-radius:12px;background:#fff}
 .fin-forma .fin-fila{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}

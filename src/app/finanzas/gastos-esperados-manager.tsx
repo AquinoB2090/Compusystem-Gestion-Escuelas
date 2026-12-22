@@ -27,7 +27,7 @@ export default function GastosEsperadosManager({ filas: iniciales, cuentas, hoy 
     setFilas((cuerpo.gastos ?? []) as GastoEsperadoVista[]);
   }
 
-  async function enviar(accion: () => Promise<Response>, exito: string) {
+  async function enviar(accion: () => Promise<Response>, exito: string): Promise<boolean> {
     setBusy(true);
     setError('');
     setAviso('');
@@ -37,8 +37,10 @@ export default function GastosEsperadosManager({ filas: iniciales, cuentas, hoy 
       if (!respuesta.ok) throw new Error(cuerpo?.error || 'No se pudo guardar el gasto esperado.');
       setAviso(exito);
       await recargar();
+      return true;
     } catch (fallo) {
       setError(fallo instanceof Error ? fallo.message : 'No se pudo guardar el gasto esperado.');
+      return false;
     } finally {
       setBusy(false);
     }
@@ -46,12 +48,13 @@ export default function GastosEsperadosManager({ filas: iniciales, cuentas, hoy 
 
   async function guardar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
-    await enviar(() => fetch('/api/finanzas/gastos-esperados', {
+    const exito = await enviar(() => fetch('/api/finanzas/gastos-esperados', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(formulario),
     }), 'Gasto esperado registrado.');
-    setFormulario({ fecha_estimada: formulario.fecha_estimada, descripcion: '', monto: '', cuenta_id: formulario.cuenta_id });
+    // Ante error conservamos lo escrito para corregir y reintentar sin reingresarlo.
+    if (exito) setFormulario({ fecha_estimada: formulario.fecha_estimada, descripcion: '', monto: '', cuenta_id: formulario.cuenta_id });
   }
 
   function cambiarEstado(id: number, estado: string) {

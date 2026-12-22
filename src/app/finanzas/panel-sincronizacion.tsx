@@ -1,9 +1,11 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 
 // Sincronización manual de ingresos por rango: reutiliza el endpoint de Fase 2.
 export default function PanelSincronizacion({ desde, hasta }: { desde: string; hasta: string }) {
+  const router = useRouter();
   const [rango, setRango] = useState({ desde, hasta });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -23,6 +25,8 @@ export default function PanelSincronizacion({ desde, hasta }: { desde: string; h
       if (!respuesta.ok) throw new Error(cuerpo?.error || 'No se pudo sincronizar.');
       const resultado = cuerpo?.resultado ?? {};
       setAviso(`Sincronización lista: ${resultado.registros ?? 0} asientos registrados, ${resultado.reversiones ?? 0} reversiones y ${resultado.omitidos ?? 0} sin cambios.`);
+      // Los indicadores del resumen dependen de los asientos contabilizados: hay que refrescarlos.
+      router.refresh();
     } catch (fallo) {
       setError(fallo instanceof Error ? fallo.message : 'No se pudo sincronizar.');
     } finally {

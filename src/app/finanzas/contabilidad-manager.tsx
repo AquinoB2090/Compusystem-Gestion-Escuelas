@@ -39,6 +39,7 @@ export default function ContabilidadManager({
   const [vista, setVista] = useState<Vista>('informes');
   const [desde, setDesde] = useState(desdeInicial);
   const [hasta, setHasta] = useState(hastaInicial);
+  const [aplicado, setAplicado] = useState({ desde: desdeInicial, hasta: hastaInicial });
   const [cuentas, setCuentas] = useState(cuentasIniciales);
   const [periodos, setPeriodos] = useState(periodosIniciales);
   const [asientos, setAsientos] = useState<AsientoFila[]>([]);
@@ -49,14 +50,15 @@ export default function ContabilidadManager({
   const [error, setError] = useState('');
   const [aviso, setAviso] = useState('');
 
-  const cargar = useCallback(async (objetivo: Vista) => {
+  const cargar = useCallback(async (objetivo: Vista): Promise<{ desde: string; hasta: string } | null> => {
+    const rango = { desde, hasta };
     setBusy(true);
     setError('');
     try {
       const parametros = new URLSearchParams({ vista: objetivo });
       if (objetivo === 'diario' || objetivo === 'mayor' || objetivo === 'informes') {
-        parametros.set('desde', desde);
-        parametros.set('hasta', hasta);
+        parametros.set('desde', rango.desde);
+        parametros.set('hasta', rango.hasta);
       }
       const respuesta = await fetch(`/api/finanzas/contabilidad?${parametros.toString()}`);
       const cuerpo = await respuesta.json().catch(() => null);
@@ -67,8 +69,11 @@ export default function ContabilidadManager({
       if (objetivo === 'mayor') setMayor((cuerpo.mayor ?? []) as MayorFila[]);
       if (objetivo === 'saldos') setSaldos((cuerpo.saldos ?? []) as SaldoFila[]);
       if (objetivo === 'informes') setInformes(cuerpo as Informes);
+      setAplicado(rango);
+      return rango;
     } catch (fallo) {
       setError(fallo instanceof Error ? fallo.message : 'No se pudo cargar la vista contable.');
+      return null;
     } finally {
       setBusy(false);
     }
@@ -154,7 +159,15 @@ export default function ContabilidadManager({
     return null;
   }
 
+  // Exporta exactamente el rango mostrado: si el usuario cambió fechas sin actualizar, recarga antes de exportar.
+  async function rangoParaExportar(): Promise<{ desde: string; hasta: string } | null> {
+    if (desde !== aplicado.desde || hasta !== aplicado.hasta) return cargar(vista);
+    return aplicado;
+  }
+
   async function exportarPdf() {
+    const rango = await rangoParaExportar();
+    if (!rango) return;
     const tabla = tablaExportable();
     if (!tabla) return;
     const { jsPDF } = await import('jspdf');
@@ -163,12 +176,14 @@ export default function ContabilidadManager({
     documento.setFontSize(13);
     documento.text(`Compusystem · Finanzas · ${tabla.titulo}`, 14, 16);
     documento.setFontSize(9);
-    documento.text(`Periodo ${desde} a ${hasta} · Quetzales (GTQ)`, 14, 22);
+    documento.text(`Periodo ${rango.desde} a ${rango.hasta} · Quetzales (GTQ)`, 14, 22);
     autoTable(documento, { head: [tabla.encabezados], body: tabla.filas, startY: 28, styles: { fontSize: 8 } });
     documento.save(`finanzas-${vista}.pdf`);
   }
 
-  function exportarExcel() {
+  async function exportarExcel() {
+    const rango = await rangoParaExportar();
+    if (!rango) return;
     const tabla = tablaExportable();
     if (!tabla) return;
     const archivo = construirXlsx({ nombre: 'Informe', encabezados: tabla.encabezados, filas: tabla.filas });
@@ -279,7 +294,7 @@ export default function ContabilidadManager({
 
     <div className="fin-controles">
       <button className="fin-boton" type="button" onClick={() => void exportarPdf()}>Exportar PDF</button>
-      <button className="fin-boton-secundario" type="button" onClick={exportarExcel}>Exportar Excel (.xlsx)</button>
+      <button className="fin-boton-secundario" type="button" onClick={() => void exportarExcel()}>Exportar Excel (.xlsx)</button>
     </div>
     <p className="fin-aviso fin-nota">{MENSAJE_IVA_PENDIENTE}</p>
     <p className="fin-nota-pie">El libro mayor y el balance de saldos provienen de vistas de solo lectura sobre asientos contabilizados. Ningún informe escribe en el libro; las correcciones se hacen con reversión.</p>

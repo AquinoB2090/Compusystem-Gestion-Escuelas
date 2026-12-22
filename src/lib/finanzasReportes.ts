@@ -96,6 +96,22 @@ export const ETIQUETAS_MODULO: Record<string, string> = {
   manual: 'Manual',
 };
 
+export interface CandidatoAsiento {
+  id: number;
+  estado: string;
+  reversado: boolean;
+}
+
+// Devuelve el primer asiento contabilizado sin reversión vigente del listado dado.
+export function elegirAsientoVigente(candidatos: readonly CandidatoAsiento[]): number | null {
+  for (const candidato of candidatos) {
+    if (candidato.estado === 'contabilizado' && !candidato.reversado) return candidato.id;
+  }
+  return null;
+}
+
+export const origenGastoEsperado = (id: number): string => `gasto-esperado:${id}`;
+
 const centavos = (valor: number) => Math.round((valor + Number.EPSILON) * 100) / 100;
 
 export const numero = (valor: number | string | null | undefined): number =>

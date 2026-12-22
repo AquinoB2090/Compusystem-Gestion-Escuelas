@@ -3,8 +3,10 @@ import test from "node:test";
 import {
   balanceGeneralDesdeSaldos,
   compararGastosEsperados,
+  elegirAsientoVigente,
   estadoResultadosDesdeMayor,
   MENSAJE_IVA_PENDIENTE,
+  origenGastoEsperado,
   proximoVencimiento,
   quetzal,
   resumenDesdeMayor,
@@ -102,6 +104,17 @@ test("la comparación de gastos esperados contrasta presupuesto contra real", ()
 test("el IVA se documenta como pendiente y sin tasa calculada", () => {
   assert.match(MENSAJE_IVA_PENDIENTE, /pendiente de validaci.n contable y fiscal/);
   assert.match(MENSAJE_IVA_PENDIENTE, /sin calcular tasa/);
+});
+
+test("el pago de un gasto esperado elige solo un asiento vigente por origen", () => {
+  assert.equal(origenGastoEsperado(12), "gasto-esperado:12");
+  const candidatos = [
+    { id: 7, estado: "borrador", reversado: false },
+    { id: 9, estado: "contabilizado", reversado: true },
+    { id: 15, estado: "contabilizado", reversado: false },
+  ];
+  assert.equal(elegirAsientoVigente(candidatos), 15);
+  assert.equal(elegirAsientoVigente(candidatos.filter((candidato) => candidato.id !== 15)), null);
 });
 
 test("los montos se formatean en quetzales", () => {

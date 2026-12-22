@@ -25,7 +25,7 @@ export default function GastosFijosManager({ filas: iniciales, cuentas, hoy }: {
     setFilas((cuerpo.gastos ?? []) as GastoFijoFila[]);
   }
 
-  async function enviar(accion: () => Promise<Response>, exito: string) {
+  async function enviar(accion: () => Promise<Response>, exito: string): Promise<boolean> {
     setBusy(true);
     setError('');
     setAviso('');
@@ -35,8 +35,10 @@ export default function GastosFijosManager({ filas: iniciales, cuentas, hoy }: {
       if (!respuesta.ok) throw new Error(cuerpo?.error || 'No se pudo guardar el gasto fijo.');
       setAviso(exito);
       await recargar();
+      return true;
     } catch (fallo) {
       setError(fallo instanceof Error ? fallo.message : 'No se pudo guardar el gasto fijo.');
+      return false;
     } finally {
       setBusy(false);
     }
@@ -44,12 +46,13 @@ export default function GastosFijosManager({ filas: iniciales, cuentas, hoy }: {
 
   async function guardar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
-    await enviar(() => fetch('/api/finanzas/gastos-fijos', {
+    const exito = await enviar(() => fetch('/api/finanzas/gastos-fijos', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(formulario),
     }), 'Gasto fijo registrado.');
-    setFormulario({ descripcion: '', periodicidad: formulario.periodicidad, monto: '', dia_pago: '', cuenta_id: formulario.cuenta_id });
+    // Ante error conservamos lo escrito para corregir y reintentar sin reingresarlo.
+    if (exito) setFormulario({ descripcion: '', periodicidad: formulario.periodicidad, monto: '', dia_pago: '', cuenta_id: formulario.cuenta_id });
   }
 
   function alternar(id: number, activo: boolean) {
