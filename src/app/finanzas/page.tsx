@@ -119,6 +119,8 @@ export default async function FinanzasResumenPage({ searchParams }: { searchPara
   const filasMayor = resultadoMayor.filas as unknown as FilaMayorContable[];
   const porcentaje = numero(respuestaConfiguracion.data?.porcentaje_ahorro ?? 20);
   const resumen = resumenDesdeMayor(filasMayor, porcentaje);
+  const ingresoLibroPorModulo = new Map(resumen.ingresosPorModulo.map((fila) => [fila.modulo, fila.monto]));
+  const costoLibroPorModulo = new Map(resumen.costosPorModulo.map((fila) => [fila.modulo, fila.monto]));
   const filasConsumos = consumos.filas;
   const filasLiquidaciones = liquidaciones.filas;
   const ventasRegistradas = ventas.filas;
@@ -229,25 +231,29 @@ export default async function FinanzasResumenPage({ searchParams }: { searchPara
 
     <section className="fin-grid" aria-label="Indicadores contables del periodo">
       <article className="fin-card">
-        <h2>Ingresos contabilizados</h2>
+        <h2>Importes por módulo</h2>
+        <p className="fin-nota-pie">Importe registrado en la fuente y monto publicado en contabilidad, por separado.</p>
         <div className="fin-modulo-lista">
-          {(resumen.ingresosPorModulo.length
-            ? resumen.ingresosPorModulo
-            : [{ modulo: 'escuelas', monto: 0 }, { modulo: 'libreria', monto: 0 }, { modulo: 'instalacion', monto: 0 }, { modulo: 'manual', monto: 0 }]
-          ).map((fila) => <div key={fila.modulo}><span>{ETIQUETAS_MODULO[fila.modulo] ?? fila.modulo}</span><strong className="fin-mono">{quetzal(fila.monto)}</strong></div>)}
-          <div><span>Total contabilizado</span><strong className="fin-mono">{quetzal(resumen.ingresosTotales)}</strong></div>
+          <div><span>Escuelas · consumos (operativo)</span><strong className="fin-mono">{quetzal(consumosEscolares)}</strong></div>
+          <div><span>Clientes individuales · liquidaciones</span><strong className="fin-mono">{quetzal(liquidadoClientes)} <small>fuente · {quetzal(ingresoLibroPorModulo.get('escuelas') ?? 0)} contabilizado</small></strong></div>
+          <div><span>Librería · ventas activas</span><strong className="fin-mono">{quetzal(ventasLibreria)} <small>fuente · {quetzal(ingresoLibroPorModulo.get('libreria') ?? 0)} contabilizado</small></strong></div>
+          <div><span>Instalaciones · cobros finalizados</span><strong className="fin-mono">{quetzal(cobradoInstalaciones)} <small>fuente · {quetzal(ingresoLibroPorModulo.get('instalacion') ?? 0)} contabilizado</small></strong></div>
+          <div><span>Taller · cobro registrado (fecha pendiente)</span><strong className="fin-mono">{quetzal(cobradoTaller)} <small>fuente · pendiente</small></strong></div>
+          {resumen.ingresosPorModulo.filter((fila) => fila.modulo === 'manual').map((fila) => <div key="manual"><span>Ingresos manuales contabilizados</span><strong className="fin-mono">{quetzal(fila.monto)}</strong></div>)}
+          <div><span>Total contabilizado en libro mayor</span><strong className="fin-mono">{quetzal(resumen.ingresosTotales)}</strong></div>
         </div>
       </article>
       <article className="fin-card">
         <h2>Costos y gastos</h2>
-        <div className="fin-kpi"><span>Costos</span><strong className="fin-mono">{quetzal(resumen.costos)}</strong></div>
-        {resumen.costosPorModulo.length > 0 ? <div className="fin-modulo-lista" style={{ marginTop: 10 }}>
+        <div className="fin-kpi"><span>Costos registrados en fuente · Instalaciones</span><strong className="fin-mono">{quetzal(invertidoInstalaciones)}</strong></div>
+        <div className="fin-kpi" style={{ marginTop: 10 }}><span>Costos contabilizados</span><strong className="fin-mono">{quetzal(resumen.costos)}</strong></div>
+        {costoLibroPorModulo.size > 0 ? <div className="fin-modulo-lista" style={{ marginTop: 10 }}>
           {resumen.costosPorModulo.map((fila) => <div key={`costo-${fila.modulo}`}><span>{ETIQUETAS_MODULO[fila.modulo] ?? fila.modulo}</span><strong className="fin-mono">{quetzal(fila.monto)}</strong></div>)}
         </div> : null}
         <div className="fin-kpi" style={{ marginTop: 12 }}><span>Gastos</span><strong className="fin-mono">{quetzal(resumen.gastos)}</strong></div>
       </article>
       <article className="fin-card">
-        <h2>Utilidad neta</h2>
+        <h2>Utilidad neta contabilizada</h2>
         <div className={`fin-kpi ${resumen.utilidadNeta >= 0 ? 'fin-kpi-ok' : 'fin-kpi-alerta'}`}>
           <span>Resultado del periodo</span>
           <strong className="fin-mono">{quetzal(resumen.utilidadNeta)}</strong>
