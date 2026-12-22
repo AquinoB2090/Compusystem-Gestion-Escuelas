@@ -2,14 +2,18 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   balanceGeneralDesdeSaldos,
+  basesVigentesDesdeAsientos,
   compararGastosEsperados,
   elegirAsientoVigente,
   estadoResultadosDesdeMayor,
+  extraerBaseOrigenId,
   MENSAJE_IVA_PENDIENTE,
   origenGastoEsperado,
   proximoVencimiento,
   quetzal,
   resumenDesdeMayor,
+  resumirInstalaciones,
+  utilidadAcumuladaDesdeSaldos,
 } from "../src/lib/finanzasReportes";
 
 const mayor = (tipo: string, debe: number, haber: number, origen = "libreria") => ({
@@ -135,4 +139,57 @@ test("los montos se formatean en quetzales", () => {
   const texto = quetzal(1234.5);
   assert.ok(texto.startsWith("Q "));
   assert.ok(texto.includes("50"));
+});
+
+test("extrae clave base y detecta asientos vigentes excluyendo revertidos", () => {
+  assert.equal(extraerBaseOrigenId("instalacion:salida:14:v1:e60e9e331fa9cf41"), "instalacion:salida:14");
+  assert.equal(extraerBaseOrigenId("instalacion:costo-salida:10:v2:abcd1234"), "instalacion:costo-salida:10");
+  assert.equal(extraerBaseOrigenId("libreria:venta:5"), "libreria:venta:5");
+
+  const vigentes = basesVigentesDesdeAsientos([
+    { id: 1, origen_modulo: "instalacion", origen_id: "instalacion:salida:10:v1:1111111122222222", estado: "contabilizado", reversa_de_id: null },
+    { id: 2, origen_modulo: "manual", origen_id: "reversa:1", estado: "contabilizado", reversa_de_id: 1 },
+    { id: 3, origen_modulo: "instalacion", origen_id: "instalacion:salida:14:v1:e60e9e331fa9cf41", estado: "contabilizado", reversa_de_id: null },
+    { id: 4, origen_modulo: "libreria", origen_id: "libreria:venta:8:v1:aaaabbbbccccdddd", estado: "borrador", reversa_de_id: null },
+  ]);
+  assert.equal(vigentes.has("instalacion:salida:10"), false);
+  assert.equal(vigentes.get("instalacion:salida:14"), 3);
+  assert.equal(vigentes.has("libreria:venta:8"), false);
+});
+
+test("resumirInstalaciones calcula cobrado, invertido, descuento, ganancia y pendientes", () => {
+  const bases = new Map<string, number>([["instalacion:salida:14", 4]]);
+  const resumen = resumirInstalaciones(
+    [
+      { id: 14, cobrado: 1000, invertido: 0, descuento_factura: 0, ganancia: 1000 },
+      { id: 10, cobrado: 4790, invertido: 3000, descuento_factura: 0, ganancia: 1790 },
+      { id: 4, cobrado: 198.9, invertido: 198.9, descuento_factura: 9.95, ganancia: -9.95 },
+    ],
+    { activas: 7, pendientesCobro: 0, totalOrdenes: 10 },
+    bases,
+  );
+  assert.equal(resumen.cobrado, 5988.9);
+  assert.equal(resumen.invertido, 3198.9);
+  assert.equal(resumen.descuentoFactura, 9.95);
+  assert.equal(resumen.ganancia, 2780.05);
+  assert.equal(resumen.ingresosContabilizados, 1);
+  assert.equal(resumen.ingresosPendientes, 2);
+  assert.equal(resumen.montoPendienteIngreso, 4988.9);
+  assert.equal(resumen.costosContabilizados, 0);
+  assert.equal(resumen.costosPendientes, 2);
+  assert.equal(resumen.montoPendienteCosto, 3198.9);
+  assert.equal(resumen.activas, 7);
+});
+
+test("utilidadAcumuladaDesdeSaldos cuadra el balance general multiperiodo", () => {
+  const saldos = [
+    { codigo: "1.01", nombre: "Caja", tipo: "activo", total_debe: 11782.9, total_haber: 3673.9, saldo: 8109 },
+    { codigo: "4.01", nombre: "Ingresos", tipo: "ingreso", total_debe: 0, total_haber: 11782.9, saldo: -11782.9 },
+    { codigo: "5.01", nombre: "Costo de ventas", tipo: "costo", total_debe: 3673.9, total_haber: 0, saldo: 3673.9 },
+  ];
+  const utilidad = utilidadAcumuladaDesdeSaldos(saldos);
+  assert.equal(utilidad, 8109);
+  const balance = balanceGeneralDesdeSaldos(saldos, utilidad);
+  assert.equal(balance.cuadra, true);
+  assert.equal(balance.diferencia, 0);
 });
