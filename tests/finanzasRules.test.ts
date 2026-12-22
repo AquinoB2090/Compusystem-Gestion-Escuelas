@@ -40,3 +40,10 @@ test("la reserva de ahorro pertenece a capital y no a gastos", () => {
   assert.match(migration, /\('3\.02','Reserva para ahorro','capital',\(select id from public\.finanzas_cuentas where codigo='3'\)\)/);
   assert.doesNotMatch(migration, /Ahorro apartado','gasto'/);
 });
+
+test("el trigger de Finanzas separa los registros de asientos y partidas", () => {
+  const migration = readFileSync("supabase/migrations/20261222130000_finanzas_triggers_seguras.sql", "utf8");
+  assert.match(migration, /if tg_table_name='finanzas_asientos' then\s+if tg_op<>'INSERT' then\s+if old\.estado='contabilizado'/);
+  assert.match(migration, /if tg_op='INSERT' then[\s\S]*new\.asiento_id[\s\S]*elsif tg_op='DELETE' then[\s\S]*old\.asiento_id/);
+  assert.match(migration, /where id=any\(v_asiento_ids\) and estado='contabilizado'/);
+});
