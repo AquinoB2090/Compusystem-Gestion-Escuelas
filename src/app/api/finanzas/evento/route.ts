@@ -9,13 +9,22 @@ export async function POST(request: Request) {
   const cuerpo = await request.json().catch(() => null);
   const modulo = cuerpo?.modulo;
   const id = idValido(cuerpo?.id);
-  if (!moduloValido(modulo) || id === null) {
+  const tipoEscuela = cuerpo?.tipo;
+  if (
+    !moduloValido(modulo)
+    || id === null
+    || (tipoEscuela !== undefined && tipoEscuela !== 'consumo' && tipoEscuela !== 'liquidacion')
+    || (tipoEscuela !== undefined && modulo !== 'escuelas')
+  ) {
     return NextResponse.json({ error: 'Evento de finanzas no v?lido.' }, { status: 400 });
   }
 
-  // Solo se acepta (modulo,id). El monto/fecha se derivan en servidor desde BD.
+  // El monto y la fecha se derivan en servidor desde BD.
   const clienteFinanzas = createServiceRoleClient();
-  const dependencias = clienteFinanzas ? { clienteFinanzas: clienteFinanzas as unknown as ClienteSupabaseFinanzas } : {};
+  const dependencias = {
+    ...(clienteFinanzas ? { clienteFinanzas: clienteFinanzas as unknown as ClienteSupabaseFinanzas } : {}),
+    ...(tipoEscuela ? { tipoEscuela } : {}),
+  };
   const resultado = await ejecutarEventoFinanzasServidor(session as unknown as SesionLike, modulo, id, dependencias);
   if (!resultado.ok) {
     const status = resultado.status ?? 200;

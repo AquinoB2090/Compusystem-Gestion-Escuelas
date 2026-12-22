@@ -9,10 +9,20 @@ export const MODULOS_INGRESO = ["escuelas", "libreria", "instalacion"] as const;
 
 export const CUENTAS_INGRESO = {
   caja: '1.01',
+  cuentasPorCobrar: '1.02',
   ingresos: '4.01',
 } as const;
 
 export const CUENTA_COSTO_VENTAS = '5.01';
+
+export interface ConsumoClienteFuente {
+  id: number;
+  cliente_id: number;
+  fecha: string;
+  descripcion?: string | null;
+  cantidad: number | string;
+  unidad: 'fotocopias' | 'quetzales';
+}
 
 export interface LiquidacionFuente {
   id: number;
@@ -100,9 +110,11 @@ export type AccionCosto =
   | { tipo: 'omitir'; origenBase: string; asientoId: number };
 
 export interface AdaptadorIngresos {
+  consumosClientes(desde: string, hasta: string): Promise<ConsumoClienteFuente[]>;
   liquidaciones(desde: string, hasta: string): Promise<LiquidacionFuente[]>;
   ventas(desde: string, hasta: string): Promise<VentaFuente[]>;
   salidas(desde: string, hasta: string): Promise<SalidaFuente[]>;
+  consumoClientePorId(id: number): Promise<ConsumoClienteFuente | null>;
   liquidacionPorId(id: number): Promise<LiquidacionFuente | null>;
   ventaPorId(id: number): Promise<VentaFuente | null>;
   salidaPorId(id: number): Promise<SalidaFuente | null>;
@@ -142,6 +154,7 @@ interface OpcionesEvento {
   modulo: ModuloIngreso;
   id: number;
   fechaReversion: string;
+  tipoEscuela?: 'consumo' | 'liquidacion';
 }
 
 const esEnteroPositivo = (valor: unknown): valor is number =>
@@ -198,17 +211,27 @@ export function baseOrigenId(modulo: ModuloIngreso, id: number): string {
   return `${prefijo}:${id}`;
 }
 
+export function baseOrigenConsumoClienteId(id: number): string {
+  return `escuelas:consumo:${id}`;
+}
+
 export function baseOrigenCostoInstalacion(id: number): string {
   return `instalacion:costo-salida:${id}`;
 }
 
-function firmaContenido(ingreso: Pick<IngresoContable, 'origenBase' | 'fecha' | 'monto' | 'descripcion'>): string {
-  const contenido = JSON.stringify([
+function firmaContenido(ingreso: Pick<IngresoContable, 'origenBase' | 'fecha' | 'monto' | 'descripcion' | 'partidas'>): string {
+  const contenidoBase = [
     ingreso.origenBase,
     ingreso.fecha,
     Math.round(ingreso.monto * 100),
     ingreso.descripcion,
-  ]);
+  ];
+  const cuentas = ingreso.partidas.map((partida) => partida.cuentaCodigo);
+  const contenido = JSON.stringify(
+    cuentas.length === 2 && cuentas[0] === CUENTAS_INGRESO.caja && cuentas[1] === CUENTAS_INGRESO.ingresos
+      ? contenidoBase
+      : [...contenidoBase, cuentas],
+  );
   // FNV-1a 64 bits (dos huellas de 32 bits) para reducir colisiones en origen_id versionado.
   let hashA = 0x811c9dc5;
   let hashB = 0x811c9dc5 ^ contenido.length;
@@ -243,6 +266,20 @@ function partidasCobro(monto: number, descripcion: string): PartidaIngreso[] {
   ];
 }
 
+function partidasLiquidacionCliente(monto: number, descripcion: string): PartidaIngreso[] {
+  return [
+    { cuentaCodigo: CUENTAS_INGRESO.caja, descripcion: 'Cobro recibido', debe: monto, haber: 0 },
+    { cuentaCodigo: CUENTAS_INGRESO.cuentasPorCobrar, descripcion, debe: 0, haber: monto },
+  ];
+}
+
+function partidasConsumoCliente(monto: number, descripcion: string): PartidaIngreso[] {
+  return [
+    { cuentaCodigo: CUENTAS_INGRESO.cuentasPorCobrar, descripcion, debe: monto, haber: 0 },
+    { cuentaCodigo: CUENTAS_INGRESO.ingresos, descripcion, debe: 0, haber: monto },
+  ];
+}
+
 function partidasCostoInstalacion(monto: number, descripcion: string): PartidaIngreso[] {
   return [
     { cuentaCodigo: CUENTA_COSTO_VENTAS, descripcion, debe: monto, haber: 0 },
@@ -252,20 +289,21 @@ function partidasCostoInstalacion(monto: number, descripcion: string): PartidaIn
 
 function ingresoBase(
   origenModulo: ModuloIngreso,
-  id: number,
+  origenBase: string,
   fecha: string,
   descripcion: string,
   monto: number,
+  partidas: PartidaIngreso[] = partidasCobro(monto, descripcion),
 ): IngresoContable {
   return {
     origenModulo,
-    origenBase: baseOrigenId(origenModulo, id),
+    origenBase,
     fecha,
     descripcion: descripcion.slice(0, 500),
     monto,
     moneda: 'GTQ',
     tratamientoIva: 'no-separable',
-    partidas: partidasCobro(monto, descripcion),
+    partidas,
   };
 }
 
@@ -275,7 +313,20 @@ export function ingresoDesdeLiquidacion(row: LiquidacionFuente): IngresoContable
   const monto = montoPositivo(row.monto);
   if (!fecha || !monto) return null;
   const detalle = texto(row.descripcion) || 'Liquidación registrada';
-  return ingresoBase('escuelas', row.id, fecha, `Cobro de liquidación ${row.id}: ${detalle}`, monto);
+  const descripcion = `Cobro de liquidación ${row.id}: ${detalle}`;
+  return ingresoBase('escuelas', baseOrigenId('escuelas', row.id), fecha, descripcion, monto, partidasLiquidacionCliente(monto, descripcion));
+}
+
+export function ingresoDesdeConsumoCliente(row: ConsumoClienteFuente): IngresoContable | null {
+  if (!esEnteroPositivo(row.id) || !esEnteroPositivo(row.cliente_id)) return null;
+  const fecha = fechaDesdeValor(row.fecha);
+  const cantidad = montoPositivo(row.cantidad);
+  if (!fecha || !cantidad || !['fotocopias', 'quetzales'].includes(row.unidad)) return null;
+  const monto = montoPositivo(row.unidad === 'quetzales' ? cantidad : cantidad / 4);
+  if (!monto) return null;
+  const detalle = texto(row.descripcion) || 'Consumo registrado';
+  const descripcion = `Consumo de cliente ${row.cliente_id} ${row.id}: ${detalle}`;
+  return ingresoBase('escuelas', baseOrigenConsumoClienteId(row.id), fecha, descripcion, monto, partidasConsumoCliente(monto, descripcion));
 }
 
 export function ingresoDesdeVenta(row: VentaFuente): IngresoContable | null {
@@ -284,7 +335,7 @@ export function ingresoDesdeVenta(row: VentaFuente): IngresoContable | null {
   const monto = montoPositivo(row.total);
   if (!fecha || !monto) return null;
   const numero = texto(row.numero, 40) || String(row.id);
-  return ingresoBase('libreria', row.id, fecha, `Venta de librería ${numero}`, monto);
+  return ingresoBase('libreria', baseOrigenId('libreria', row.id), fecha, `Venta de librería ${numero}`, monto);
 }
 
 export function ingresoDesdeSalida(row: SalidaFuente): IngresoContable | null {
@@ -293,7 +344,7 @@ export function ingresoDesdeSalida(row: SalidaFuente): IngresoContable | null {
   const monto = montoPositivo(row.cobrado);
   if (!fecha || !monto) return null;
   const numero = texto(row.numero, 40) || String(row.id);
-  return ingresoBase('instalacion', row.id, fecha, `Cobro de instalación ${numero}`, monto);
+  return ingresoBase('instalacion', baseOrigenId('instalacion', row.id), fecha, `Cobro de instalación ${numero}`, monto);
 }
 
 export function costoDesdeSalida(row: SalidaFuente): CostoContable | null {
@@ -386,6 +437,7 @@ type FuentesPorRango = {
 };
 
 function fuentesPorRango(fuentes: {
+  consumosClientes: ConsumoClienteFuente[];
   liquidaciones: LiquidacionFuente[];
   ventas: VentaFuente[];
   salidas: SalidaFuente[];
@@ -398,6 +450,12 @@ function fuentesPorRango(fuentes: {
     if (ingreso) deseados.push(ingreso);
   };
 
+  for (const fila of fuentes.consumosClientes) {
+    if (!esEnteroPositivo(fila.id)) continue;
+    bases.push(baseOrigenConsumoClienteId(fila.id));
+    const ingreso = ingresoDesdeConsumoCliente(fila);
+    if (ingreso) deseados.push(ingreso);
+  }
   for (const fila of fuentes.liquidaciones) agregar('escuelas', fila.id, ingresoDesdeLiquidacion(fila));
   for (const fila of fuentes.ventas) agregar('libreria', fila.id, ingresoDesdeVenta(fila));
   for (const fila of fuentes.salidas) agregar('instalacion', fila.id, ingresoDesdeSalida(fila));
@@ -480,13 +538,14 @@ export async function sincronizarIngresosPorRango(
   if (errorRango) throw new Error(errorRango);
   if (!esISODate(opciones.fechaReversion)) throw new Error('La fecha de reversión no es válida.');
 
-  const [liquidaciones, ventas, salidas, asientos] = await Promise.all([
+  const [consumosClientes, liquidaciones, ventas, salidas, asientos] = await Promise.all([
+    adaptador.consumosClientes(opciones.desde, opciones.hasta),
     adaptador.liquidaciones(opciones.desde, opciones.hasta),
     adaptador.ventas(opciones.desde, opciones.hasta),
     adaptador.salidas(opciones.desde, opciones.hasta),
     adaptador.asientos([...MODULOS_INGRESO, 'manual']),
   ]);
-  const { bases: basesFuente, deseados } = fuentesPorRango({ liquidaciones, ventas, salidas });
+  const { bases: basesFuente, deseados } = fuentesPorRango({ consumosClientes, liquidaciones, ventas, salidas });
   const basesAsiento = asientos
     .filter((asiento) =>
       asiento.origenModulo !== 'manual'
@@ -509,19 +568,36 @@ export async function sincronizarIngresoPorEvento(
   }
   if (!esISODate(opciones.fechaReversion)) throw new Error('La fecha de reversi?n no es v?lida.');
 
+  const tipoEscuela = opciones.tipoEscuela ?? 'liquidacion';
+  if (opciones.modulo !== 'escuelas' && opciones.tipoEscuela === 'consumo') {
+    throw new Error('El tipo de evento no corresponde al módulo de finanzas.');
+  }
   const [fila, asientos] = await Promise.all([
     opciones.modulo === 'escuelas'
-      ? adaptador.liquidacionPorId(opciones.id)
+      ? tipoEscuela === 'consumo'
+        ? adaptador.consumoClientePorId(opciones.id)
+        : adaptador.liquidacionPorId(opciones.id)
       : opciones.modulo === 'libreria'
         ? adaptador.ventaPorId(opciones.id)
         : adaptador.salidaPorId(opciones.id),
     adaptador.asientos([opciones.modulo, 'manual']),
   ]);
-  const { bases, deseados } = fuentesPorRango({
-    liquidaciones: opciones.modulo === 'escuelas' && fila ? [fila as LiquidacionFuente] : [],
+  const consumo = opciones.modulo === 'escuelas' && tipoEscuela === 'consumo' && fila
+    ? [fila as ConsumoClienteFuente]
+    : [];
+  const liquidaciones = opciones.modulo === 'escuelas' && tipoEscuela === 'liquidacion' && fila
+    ? [fila as LiquidacionFuente]
+    : [];
+  const { bases: fuentes, deseados } = fuentesPorRango({
+    consumosClientes: consumo,
+    liquidaciones,
     ventas: opciones.modulo === 'libreria' && fila ? [fila as VentaFuente] : [],
     salidas: opciones.modulo === 'instalacion' && fila ? [fila as SalidaFuente] : [],
   });
+  const base = opciones.modulo === 'escuelas' && tipoEscuela === 'consumo'
+    ? baseOrigenConsumoClienteId(opciones.id)
+    : baseOrigenId(opciones.modulo, opciones.id);
+  const bases = [...new Set([...fuentes, base])];
   const acciones = planificarIngresos(deseados, asientos, bases, opciones.fechaReversion);
   return ejecutar(adaptador, acciones);
 }
