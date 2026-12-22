@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createStorageAdminClient } from '@/lib/supabase/storageAdmin';
 import { isLibraryImagePair, isLibraryImagePath } from '@/lib/libreriaImages';
-import { notificarIngresoFinanzas } from '@/lib/finanzasEventos';
+import { ejecutarEventoFinanzasServidor } from '@/lib/finanzasEventoServidor';
 
 async function authorize() {
   const supabase = await createClient();
@@ -108,14 +108,18 @@ export async function POST(request:Request) {
       auth.supabase.from('perfiles').select('nombre').eq('id',auth.user.id).maybeSingle(),
     ]);
     if(readError)return NextResponse.json({error:readError.message},{status:500});
-    const aviso=await notificarIngresoFinanzas(auth.supabase,'libreria',Number(data?.id));
+    const r=await ejecutarEventoFinanzasServidor(auth.supabase as any,'libreria',Number(data?.id));
+    const aviso=!r.ok ? r.aviso : null;
     return NextResponse.json({venta:{...fullSale,vendedor_nombre:profile?.nombre||'Usuario'},finanzas:aviso},{status:201});
   }
   if(body.accion==='anular_venta'){
     if(auth.role!=='admin')return NextResponse.json({error:'Solo administración puede anular ventas.'},{status:403});
     const id=Number(body.venta_id),motivo=cleanText(body.motivo,500);if(!Number.isSafeInteger(id)||id<1||!motivo)return NextResponse.json({error:'Selecciona la venta e indica el motivo de anulación.'},{status:400});
     const {data,error}=await auth.supabase.rpc('libreria_cancelar_venta',{p_venta_id:id,p_motivo:motivo});
-    if(error)return NextResponse.json({error:error.message},{status:400});const aviso=await notificarIngresoFinanzas(auth.supabase,'libreria',id);return NextResponse.json({venta:data,finanzas:aviso});
+    if(error)return NextResponse.json({error:error.message},{status:400});
+    const r=await ejecutarEventoFinanzasServidor(auth.supabase as any,'libreria',id);
+    const aviso=!r.ok ? r.aviso : null;
+    return NextResponse.json({venta:data,finanzas:aviso});
   }
   if(body.accion==='movimiento'){
     const articleId=Number(body.articulo_id),quantity=Number(body.cantidad),presentationId=Number(body.presentacion_id),reason=cleanText(body.motivo,500),costTotal=body.costo_total==null?null:parseMoney(body.costo_total);
