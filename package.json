@@ -12,7 +12,7 @@
     "lint": "next lint",
     "test:clientes": "tsc -p tsconfig.test.json && node --test .next/test-clientes/tests/clientStatement.test.js",
     "test:libreria": "tsc -p tsconfig.test.json && node --test .next/test-clientes/tests/libreriaRules.test.js",
-    "test:finanzas": "tsc -p tsconfig.test.json && node --test .next/test-clientes/tests/clientStatement.test.js .next/test-clientes/tests/finanzasRules.test.js .next/test-clientes/tests/finanzasIngresos.test.js .next/test-clientes/tests/finanzasIngresosSupabase.test.js .next/test-clientes/tests/finanzasReportes.test.js .next/test-clientes/tests/finanzasExcel.test.js",
+    "test:finanzas": "tsc -p tsconfig.test.json && node --test .next/test-clientes/tests/clientStatement.test.js .next/test-clientes/tests/finanzasRules.test.js .next/test-clientes/tests/finanzasIngresos.test.js .next/test-clientes/tests/finanzasIngresosSupabase.test.js .next/test-clientes/tests/finanzasReportes.test.js .next/test-clientes/tests/finanzasExcel.test.js .next/test-clientes/tests/modulosNavbar.test.js",
     "usuarios:normalizar": "node --env-file=.env.local scripts/normalizar-usuarios.mjs"
   },
   "dependencies": {

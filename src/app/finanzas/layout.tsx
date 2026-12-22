@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
+import { modulosPorRol } from '@/lib/modulos';
 import ModuleNavbar from '../ui/ModuleNavbar';
 import '../instalaciones/instalaciones.css';
 import './finanzas.css';
@@ -42,7 +43,7 @@ export default async function FinanzasLayout({ children }: Readonly<{ children: 
       {SECCIONES.map((seccion) => <a key={seccion.href} href={seccion.href}>{seccion.label}</a>)}
     </nav>
     <main className="installation-main">
-      <ModuleNavbar active="finanzas" available={['escuela', 'instalaciones', 'taller', 'libreria', 'control', 'finanzas']} />
+      <ModuleNavbar active="finanzas" available={modulosPorRol('admin')} />
       <div className="installation-main-inner fin-main-inner">{children}</div>
     </main>
   </div>;

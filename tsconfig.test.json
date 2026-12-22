@@ -12,5 +12,5 @@
     "rootDir": ".",
     "types": ["node"]
   },
-  "include": ["src/lib/clientStatement.ts", "src/lib/finanzas.ts", "src/lib/finanzasIngresos.ts", "src/lib/finanzasIngresosSupabase.ts", "src/lib/finanzasReportes.ts", "src/lib/finanzasExcel.ts", "src/lib/libreriaImages.ts", "src/lib/libreriaInvoiceImages.ts", "src/lib/libreriaInvoiceParsing.ts", "src/lib/libreriaSales.ts", "tests/clientStatement.test.ts", "tests/finanzasIngresos.test.ts", "tests/finanzasIngresosSupabase.test.ts", "tests/finanzasReportes.test.ts", "tests/finanzasExcel.test.ts", "tests/finanzasRules.test.ts", "tests/libreriaRules.test.ts"]
+  "include": ["src/lib/clientStatement.ts", "src/lib/finanzas.ts", "src/lib/finanzasIngresos.ts", "src/lib/finanzasIngresosSupabase.ts", "src/lib/finanzasReportes.ts", "src/lib/finanzasExcel.ts", "src/lib/libreriaImages.ts", "src/lib/libreriaInvoiceImages.ts", "src/lib/libreriaInvoiceParsing.ts", "src/lib/libreriaSales.ts", "src/lib/modulos.ts", "tests/clientStatement.test.ts", "tests/finanzasIngresos.test.ts", "tests/finanzasIngresosSupabase.test.ts", "tests/finanzasReportes.test.ts", "tests/finanzasExcel.test.ts", "tests/finanzasRules.test.ts", "tests/libreriaRules.test.ts", "tests/modulosNavbar.test.ts"]
 }
