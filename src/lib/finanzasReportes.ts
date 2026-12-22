@@ -396,6 +396,7 @@ export function proximoVencimiento(gasto: GastoFijoVencible, hoy: string): strin
   const dia = Number.isSafeInteger(gasto.dia_pago) ? Math.min(31, Math.max(1, gasto.dia_pago)) : 1;
   if (!partesFecha(hoy)) return hoy;
   switch (gasto.periodicidad) {
+    case 'diaria': return hoy;
     case 'semanal': return proximoSemanal(dia, hoy);
     case 'quincenal': return proximoQuincenal(dia, hoy);
     case 'anual': return proximoAnual(dia, gasto.creado_en || `${hoy.slice(0, 4)}-01-01`, hoy);
