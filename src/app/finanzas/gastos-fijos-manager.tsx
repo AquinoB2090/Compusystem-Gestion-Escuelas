@@ -16,6 +16,9 @@ export interface GastoFijoRegistroFila {
   periodo: string;
   monto: number;
   asiento_id: number;
+  estado: 'pendiente' | 'pagado';
+  fecha_pago: string | null;
+  asiento_pago_id: number | null;
   gasto_descripcion: string;
   periodicidad: string;
 }
@@ -41,6 +44,12 @@ export default function GastosFijosManager({ filas: iniciales, registrosIniciale
     gasto_fijo_id: String(iniciales.find((fila) => fila.activo && ['mensual', 'diaria'].includes(fila.periodicidad))?.id ?? ''),
     fecha: hoy,
     monto: '',
+    estado: 'pendiente' as 'pendiente' | 'pagado',
+    fecha_pago: hoy,
+  });
+  const [formularioPago, setFormularioPago] = useState({
+    registro_id: String(registrosIniciales.find((registro) => registro.estado === 'pendiente')?.id ?? ''),
+    fecha_pago: hoy,
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -61,13 +70,20 @@ export default function GastosFijosManager({ filas: iniciales, registrosIniciale
     if (!respuestaGastos.ok || !cuerpoGastos) throw new Error(cuerpoGastos?.error || 'No se pudo actualizar el listado.');
     if (!respuestaRegistros.ok || !cuerpoRegistros) throw new Error(cuerpoRegistros?.error || 'No se pudo actualizar el historial.');
     const gastos = (cuerpoGastos.gastos ?? []) as GastoFijoFila[];
+    const registrosActualizados = (cuerpoRegistros.registros ?? []) as GastoFijoRegistroFila[];
     setFilas(gastos);
-    setRegistros((cuerpoRegistros.registros ?? []) as GastoFijoRegistroFila[]);
+    setRegistros(registrosActualizados);
     setFormularioRegistro((actual) => ({
       ...actual,
       gasto_fijo_id: gastos.some((fila) => fila.id === Number(actual.gasto_fijo_id) && fila.activo && ['mensual', 'diaria'].includes(fila.periodicidad))
         ? actual.gasto_fijo_id
         : String(gastos.find((fila) => fila.activo && ['mensual', 'diaria'].includes(fila.periodicidad))?.id ?? ''),
+    }));
+    setFormularioPago((actual) => ({
+      ...actual,
+      registro_id: registrosActualizados.some((registro) => registro.id === Number(actual.registro_id) && registro.estado === 'pendiente')
+        ? actual.registro_id
+        : String(registrosActualizados.find((registro) => registro.estado === 'pendiente')?.id ?? ''),
     }));
   }
 
@@ -116,9 +132,26 @@ export default function GastosFijosManager({ filas: iniciales, registrosIniciale
     const exito = await enviar(() => fetch('/api/finanzas/gastos-fijos/registros', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(formularioRegistro),
-    }), 'Gasto registrado y contabilizado.');
+      body: JSON.stringify({
+        ...formularioRegistro,
+        fecha_pago: formularioRegistro.estado === 'pagado' ? formularioRegistro.fecha_pago : null,
+      }),
+    }), formularioRegistro.estado === 'pagado'
+      ? 'Recibo registrado y pagado.'
+      : 'Recibo registrado como pendiente y contabilizado contra cuentas por pagar.');
     if (exito) setFormularioRegistro({ ...formularioRegistro, monto: '' });
+  }
+
+  async function pagarPendiente(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    await enviar(() => fetch('/api/finanzas/gastos-fijos/registros', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: formularioPago.registro_id,
+        fecha_pago: formularioPago.fecha_pago,
+      }),
+    }), 'Pago registrado; se canceló la cuenta por pagar contra caja.');
   }
 
   function alternar(id: number, activo: boolean) {
@@ -134,7 +167,7 @@ export default function GastosFijosManager({ filas: iniciales, registrosIniciale
       <div>
         <span className="fin-eyebrow">MÓDULO FINANZAS</span>
         <h1>Gastos fijos</h1>
-        <p>Luz, agua e internet se registran por mes; comida se registra con un total diario. El monto de referencia sirve para planificar, el importe real se anota al pagar.</p>
+        <p>Luz, agua e internet se registran por mes; comida se registra con un total diario. El monto de referencia sirve para planificar y el importe real se registra al ingresar la factura.</p>
       </div>
     </header>
     <form className="fin-form" onSubmit={guardar}>
@@ -167,8 +200,8 @@ export default function GastosFijosManager({ filas: iniciales, registrosIniciale
       </tr>)}</tbody>
     </table></div> : <p className="fin-vacio">Todavía no hay gastos fijos registrados.</p>}
     <section className="fin-card">
-      <h2>Registrar importe real pagado</h2>
-      <p className="fin-nota-pie">Cada factura mensual de luz, agua o internet admite un registro por mes. Comida admite un total diario. Al guardar se genera el asiento contable de gasto contra caja; los asientos no se editan.</p>
+      <h2>Registrar recibo</h2>
+      <p className="fin-nota-pie">Cada factura mensual de luz, agua o internet admite un registro por mes. Comida admite un total diario. La factura contabiliza el gasto contra cuentas por pagar; al registrar el pago se cancela la deuda contra caja.</p>
       {filas.some((fila) => fila.activo && ['mensual', 'diaria'].includes(fila.periodicidad)) ? <form className="fin-form" onSubmit={guardarRegistro}>
         <label>Gasto<select required value={formularioRegistro.gasto_fijo_id} onChange={(evento) => setFormularioRegistro({ ...formularioRegistro, gasto_fijo_id: evento.target.value })}>
           {filas.filter((fila) => fila.activo && ['mensual', 'diaria'].includes(fila.periodicidad)).map((fila) => (
@@ -176,19 +209,36 @@ export default function GastosFijosManager({ filas: iniciales, registrosIniciale
           ))}
         </select></label>
         <label>Fecha<input type="date" required value={formularioRegistro.fecha} onChange={(evento) => setFormularioRegistro({ ...formularioRegistro, fecha: evento.target.value })} /></label>
-        <label>Importe pagado (Q)<input required inputMode="decimal" value={formularioRegistro.monto} onChange={(evento) => setFormularioRegistro({ ...formularioRegistro, monto: evento.target.value })} placeholder="0.00" /></label>
-        <button className="fin-boton" type="submit" disabled={busy}>{busy ? 'Guardando…' : 'Registrar y contabilizar'}</button>
+        <label>Importe de la factura (Q)<input required inputMode="decimal" value={formularioRegistro.monto} onChange={(evento) => setFormularioRegistro({ ...formularioRegistro, monto: evento.target.value })} placeholder="0.00" /></label>
+        <label>Estado<select required value={formularioRegistro.estado} onChange={(evento) => setFormularioRegistro({ ...formularioRegistro, estado: evento.target.value as 'pendiente' | 'pagado' })}>
+          <option value="pendiente">Pendiente de pago</option>
+          <option value="pagado">Pagado</option>
+        </select></label>
+        {formularioRegistro.estado === 'pagado' ? <label>Fecha de pago<input type="date" required value={formularioRegistro.fecha_pago} onChange={(evento) => setFormularioRegistro({ ...formularioRegistro, fecha_pago: evento.target.value })} /></label> : null}
+        <button className="fin-boton" type="submit" disabled={busy}>{busy ? 'Guardando…' : 'Registrar recibo'}</button>
       </form> : <p className="fin-vacio">Registra primero un gasto mensual o diario para anotar sus pagos.</p>}
+      {registros.some((registro) => registro.estado === 'pendiente') ? <form className="fin-form" onSubmit={pagarPendiente}>
+        <label>Recibo pendiente<select required value={formularioPago.registro_id} onChange={(evento) => setFormularioPago({ ...formularioPago, registro_id: evento.target.value })}>
+          {registros.filter((registro) => registro.estado === 'pendiente').map((registro) => (
+            <option key={registro.id} value={registro.id}>{registro.gasto_descripcion} · {registro.fecha} · {quetzal(registro.monto)}</option>
+          ))}
+        </select></label>
+        <label>Fecha de pago<input type="date" required value={formularioPago.fecha_pago} onChange={(evento) => setFormularioPago({ ...formularioPago, fecha_pago: evento.target.value })} /></label>
+        <button className="fin-boton" type="submit" disabled={busy}>{busy ? 'Guardando…' : 'Registrar pago'}</button>
+      </form> : null}
       {registros.length ? <div className="fin-tabla-wrap"><table className="fin-tabla">
-        <thead><tr><th>Fecha</th><th>Gasto</th><th>Importe pagado</th><th>Asiento</th></tr></thead>
+        <thead><tr><th>Fecha de factura</th><th>Gasto</th><th>Importe</th><th>Estado</th><th>Asiento de gasto</th><th>Fecha de pago</th><th>Asiento de pago</th></tr></thead>
         <tbody>{registros.map((registro) => <tr key={registro.id}>
           <td className="fin-mono">{registro.fecha}</td>
           <td>{registro.gasto_descripcion}</td>
           <td className="fin-mono">{quetzal(registro.monto)}</td>
+          <td>{registro.estado === 'pagado' ? 'Pagado' : 'Pendiente de pago'}</td>
           <td className="fin-mono">#{registro.asiento_id}</td>
+          <td className="fin-mono">{registro.fecha_pago ?? '—'}</td>
+          <td className="fin-mono">{registro.asiento_pago_id ? `#${registro.asiento_pago_id}` : '—'}</td>
         </tr>)}</tbody>
       </table></div> : <p className="fin-vacio">Todavía no hay importes reales registrados.</p>}
     </section>
-    <p className="fin-nota-pie">El monto de referencia no se contabiliza. Solo el importe real pagado genera partidas en el Libro Diario y el Libro Mayor.</p>
+    <p className="fin-nota-pie">El monto de referencia no se contabiliza. La factura registra el gasto en su periodo; el pago posterior cancela la cuenta por pagar sin modificar el asiento original.</p>
   </div>;
 }
