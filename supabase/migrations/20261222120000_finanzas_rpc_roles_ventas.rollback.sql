@@ -7,6 +7,9 @@ begin;
 drop policy if exists finanzas_cuentas_ventas_read on public.finanzas_cuentas;
 drop policy if exists finanzas_asientos_ventas_read on public.finanzas_asientos;
 drop policy if exists finanzas_partidas_ventas_read on public.finanzas_partidas;
+drop function if exists public.finanzas_registrar_asiento_evento(uuid,date,text,text,text,jsonb);
+drop function if exists public.finanzas_publicar_asiento_evento(uuid,bigint);
+drop function if exists public.finanzas_revertir_asiento_evento(uuid,bigint,date,text);
 
 create or replace function public.finanzas_publicar_asiento(p_asiento_id bigint)
 returns void language plpgsql security definer set search_path = public as $$

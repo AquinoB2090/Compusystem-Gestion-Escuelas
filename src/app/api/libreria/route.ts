@@ -2,7 +2,9 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createStorageAdminClient } from '@/lib/supabase/storageAdmin';
 import { isLibraryImagePair, isLibraryImagePath } from '@/lib/libreriaImages';
-import { ejecutarEventoFinanzasServidor } from '@/lib/finanzasEventoServidor';
+import { ejecutarEventoFinanzasServidor, type SesionLike } from '@/lib/finanzasEventoServidor';
+import { createServiceRoleClient } from '@/lib/supabase/service';
+import type { ClienteSupabaseFinanzas } from '@/lib/finanzasIngresosSupabase';
 
 async function authorize() {
   const supabase = await createClient();
@@ -108,7 +110,9 @@ export async function POST(request:Request) {
       auth.supabase.from('perfiles').select('nombre').eq('id',auth.user.id).maybeSingle(),
     ]);
     if(readError)return NextResponse.json({error:readError.message},{status:500});
-    const r=await ejecutarEventoFinanzasServidor(auth.supabase as any,'libreria',Number(data?.id));
+    const clienteFinanzas=createServiceRoleClient();
+    const dependencias=clienteFinanzas?{clienteFinanzas:clienteFinanzas as unknown as ClienteSupabaseFinanzas}:{};
+    const r=await ejecutarEventoFinanzasServidor(auth.supabase as unknown as SesionLike,'libreria',Number(data?.id),dependencias);
     const aviso=!r.ok ? r.aviso : null;
     return NextResponse.json({venta:{...fullSale,vendedor_nombre:profile?.nombre||'Usuario'},finanzas:aviso},{status:201});
   }
@@ -117,7 +121,9 @@ export async function POST(request:Request) {
     const id=Number(body.venta_id),motivo=cleanText(body.motivo,500);if(!Number.isSafeInteger(id)||id<1||!motivo)return NextResponse.json({error:'Selecciona la venta e indica el motivo de anulación.'},{status:400});
     const {data,error}=await auth.supabase.rpc('libreria_cancelar_venta',{p_venta_id:id,p_motivo:motivo});
     if(error)return NextResponse.json({error:error.message},{status:400});
-    const r=await ejecutarEventoFinanzasServidor(auth.supabase as any,'libreria',id);
+    const clienteFinanzas=createServiceRoleClient();
+    const dependencias=clienteFinanzas?{clienteFinanzas:clienteFinanzas as unknown as ClienteSupabaseFinanzas}:{};
+    const r=await ejecutarEventoFinanzasServidor(auth.supabase as unknown as SesionLike,'libreria',id,dependencias);
     const aviso=!r.ok ? r.aviso : null;
     return NextResponse.json({venta:data,finanzas:aviso});
   }

@@ -145,8 +145,13 @@ function asientoDe(fila: Fila): AsientoIngreso {
   };
 }
 
-async function publicarAsiento(cliente: ClienteSupabaseFinanzas, asientoId: number): Promise<void> {
-  const respuesta = await cliente.rpc('finanzas_publicar_asiento', { p_asiento_id: asientoId });
+type OpcionesEventoFinanzas = { actorId: string };
+
+async function publicarAsiento(cliente: ClienteSupabaseFinanzas, asientoId: number, evento?: OpcionesEventoFinanzas): Promise<void> {
+  const respuesta = await cliente.rpc(evento ? 'finanzas_publicar_asiento_evento' : 'finanzas_publicar_asiento', {
+    p_asiento_id: asientoId,
+    ...(evento ? { p_actor_id: evento.actorId } : {}),
+  });
   lanzarSiError(respuesta);
 }
 
@@ -154,11 +159,12 @@ async function registrarMovimiento(
   cliente: ClienteSupabaseFinanzas,
   movimiento: { origenModulo: FinanzasOrigen; origenId: string; fecha: string; descripcion: string; monto: number; partidas: Array<{ cuentaCodigo: string; descripcion: string; debe: number; haber: number }>; },
   cuentas: Record<string, number>,
+  evento?: OpcionesEventoFinanzas,
 ): Promise<number> {
   const caja = cuentas[CUENTAS_INGRESO.caja];
   const ingresos = cuentas[CUENTAS_INGRESO.ingresos];
   const costoVentas = cuentas[CUENTA_COSTO_VENTAS];
-  if (caja === undefined) throw new Error('Falta la cuenta 1.01 del cat?logo de Finanzas.');
+  if (caja === undefined) throw new Error('Falta la cuenta 1.01 del catálogo de Finanzas.');
   const partidas = movimiento.partidas.map((partida) => {
     const cuentaId = partida.cuentaCodigo === CUENTAS_INGRESO.caja
       ? caja
@@ -172,7 +178,8 @@ async function registrarMovimiento(
     }
     return { cuenta_id: cuentaId, descripcion: partida.descripcion, debe: partida.debe, haber: partida.haber };
   });
-  const respuesta = await cliente.rpc('finanzas_registrar_asiento', {
+  const respuesta = await cliente.rpc(evento ? 'finanzas_registrar_asiento_evento' : 'finanzas_registrar_asiento', {
+    ...(evento ? { p_actor_id: evento.actorId } : {}),
     p_fecha: movimiento.fecha,
     p_descripcion: movimiento.descripcion,
     p_origen_modulo: movimiento.origenModulo,
@@ -189,7 +196,7 @@ async function registrarMovimiento(
       const fila = filaUnica(existente);
       const asientoId = idPositivo(fila?.id);
       if (asientoId !== null) {
-        if (texto(fila?.estado) !== 'contabilizado') await publicarAsiento(cliente, asientoId);
+        if (texto(fila?.estado) !== 'contabilizado') await publicarAsiento(cliente, asientoId, evento);
         return asientoId;
       }
     }
@@ -200,10 +207,10 @@ async function registrarMovimiento(
   return asientoId;
 }
 
-export function crearAdaptadorIngresosSupabase(cliente: ClienteSupabaseFinanzas): AdaptadorIngresos {
+export function crearAdaptadorIngresosSupabase(cliente: ClienteSupabaseFinanzas, evento?: OpcionesEventoFinanzas): AdaptadorIngresos {
   return {
     async liquidaciones(desde, hasta) {
-      if (!esISODate(desde) || !esISODate(hasta)) throw new Error('Rango de liquidaciones no v?lido.');
+      if (!esISODate(desde) || !esISODate(hasta)) throw new Error('Rango de liquidaciones no válido.');
       const filasResultado = await listarTodasLasFilas((inicio, fin) =>
         cliente.from('liquidaciones_clientes')
           .select(COLUMNAS_LIQUIDACION)
@@ -216,7 +223,7 @@ export function crearAdaptadorIngresosSupabase(cliente: ClienteSupabaseFinanzas)
     },
 
     async ventas(desde, hasta) {
-      if (!esISODate(desde) || !esISODate(hasta)) throw new Error('Rango de ventas no v?lido.');
+      if (!esISODate(desde) || !esISODate(hasta)) throw new Error('Rango de ventas no válido.');
       const filasResultado = await listarTodasLasFilas((inicio, fin) =>
         cliente.from('libreria_ventas')
           .select(COLUMNAS_VENTA)
@@ -230,7 +237,7 @@ export function crearAdaptadorIngresosSupabase(cliente: ClienteSupabaseFinanzas)
     },
 
     async salidas(desde, hasta) {
-      if (!esISODate(desde) || !esISODate(hasta)) throw new Error('Rango de salidas no v?lido.');
+      if (!esISODate(desde) || !esISODate(hasta)) throw new Error('Rango de salidas no válido.');
       const filasResultado = await listarTodasLasFilas((inicio, fin) =>
         cliente.from('instalaciones_salidas')
           .select(COLUMNAS_SALIDA)
@@ -295,16 +302,17 @@ export function crearAdaptadorIngresosSupabase(cliente: ClienteSupabaseFinanzas)
     },
 
     async registrar(ingreso: IngresoParaRegistrar, cuentas) {
-      if (cuentas[CUENTAS_INGRESO.ingresos] === undefined) throw new Error('Faltan las cuentas 1.01 y 4.01 del cat?logo de Finanzas.');
-      return registrarMovimiento(cliente, ingreso, cuentas);
+      if (cuentas[CUENTAS_INGRESO.ingresos] === undefined) throw new Error('Faltan las cuentas 1.01 y 4.01 del catálogo de Finanzas.');
+      return registrarMovimiento(cliente, ingreso, cuentas, evento);
     },
 
     async publicar(asientoId) {
-      await publicarAsiento(cliente, asientoId);
+      await publicarAsiento(cliente, asientoId, evento);
     },
 
     async revertir(asientoId, fecha, motivo) {
-      const respuesta = await cliente.rpc('finanzas_revertir_asiento', {
+      const respuesta = await cliente.rpc(evento ? 'finanzas_revertir_asiento_evento' : 'finanzas_revertir_asiento', {
+        ...(evento ? { p_actor_id: evento.actorId } : {}),
         p_asiento_id: asientoId,
         p_fecha: fecha,
         p_motivo: motivo,
@@ -317,10 +325,10 @@ export function crearAdaptadorIngresosSupabase(cliente: ClienteSupabaseFinanzas)
   };
 }
 
-export function crearAdaptadorCostosInstalacionesSupabase(cliente: ClienteSupabaseFinanzas): AdaptadorCostosInstalaciones {
+export function crearAdaptadorCostosInstalacionesSupabase(cliente: ClienteSupabaseFinanzas, evento?: OpcionesEventoFinanzas): AdaptadorCostosInstalaciones {
   return {
     async salidas(desde, hasta) {
-      if (!esISODate(desde) || !esISODate(hasta)) throw new Error('Rango de salidas no v?lido.');
+      if (!esISODate(desde) || !esISODate(hasta)) throw new Error('Rango de salidas no válido.');
       const filasResultado = await listarTodasLasFilas((inicio, fin) =>
         cliente.from('instalaciones_salidas')
           .select(COLUMNAS_SALIDA)
@@ -358,15 +366,20 @@ export function crearAdaptadorCostosInstalacionesSupabase(cliente: ClienteSupaba
       return filasResultado.map(asientoDe);
     },
     async registrar(costo: CostoParaRegistrar, cuentas) {
-      if (cuentas[CUENTA_COSTO_VENTAS] === undefined) throw new Error('Falta la cuenta 5.01 del cat?logo de Finanzas.');
-      return registrarMovimiento(cliente, costo, cuentas);
+      if (cuentas[CUENTA_COSTO_VENTAS] === undefined) throw new Error('Falta la cuenta 5.01 del catálogo de Finanzas.');
+      return registrarMovimiento(cliente, costo, cuentas, evento);
     },
-    async publicar(asientoId) { await publicarAsiento(cliente, asientoId); },
+    async publicar(asientoId) { await publicarAsiento(cliente, asientoId, evento); },
     async revertir(asientoId, fecha, motivo) {
-      const respuesta = await cliente.rpc('finanzas_revertir_asiento', { p_asiento_id: asientoId, p_fecha: fecha, p_motivo: motivo });
+      const respuesta = await cliente.rpc(evento ? 'finanzas_revertir_asiento_evento' : 'finanzas_revertir_asiento', {
+        ...(evento ? { p_actor_id: evento.actorId } : {}),
+        p_asiento_id: asientoId,
+        p_fecha: fecha,
+        p_motivo: motivo,
+      });
       lanzarSiError(respuesta);
       const reversaId = idPositivo(respuesta.data);
-      if (reversaId === null) throw new Error('No se obtuvo la reversi?n registrada.');
+      if (reversaId === null) throw new Error('No se obtuvo la reversión registrada.');
       return reversaId;
     },
   };

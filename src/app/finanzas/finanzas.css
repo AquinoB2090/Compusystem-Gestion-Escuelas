@@ -1,68 +1,221 @@
-/* Estilos del módulo Finanzas (Fase 3). Reutiliza la estructura de Instalaciones. */
-.fin-main-inner{display:grid;gap:20px}
-.fin-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;flex-wrap:wrap}.fin-eyebrow{color:#607187;font-size:10px;font-weight:800;letter-spacing:1.2px}
-.fin-heading h1{margin:6px 0 4px;font-size:27px;letter-spacing:-.6px;color:#172333}
-.fin-heading p{margin:0;color:#64748b;font-size:12px;max-width:640px}
-.fin-rango{padding:8px 12px;border:1px solid #dfe5ed;border-radius:9px;background:#fff;color:#3c4b5e;font-size:11px;font-weight:700}
-.fin-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
-.fin-card{padding:18px;border:1px solid #e0e6ee;border-radius:14px;background:#fff;box-shadow:0 5px 18px #1b2c3d08}
-.fin-card h2{margin:0 0 12px;font-size:15px;color:#1c2c40}
-.fin-kpi{display:grid;gap:6px}
-.fin-kpi span{color:#6b7a8d;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.8px}
-.fin-kpi strong{font-size:23px;letter-spacing:-.5px;color:#1c2c40}
-.fin-kpi small{color:#7b8796;font-size:10px}
-.fin-kpi-ok strong{color:#176b58}
-.fin-kpi-alerta strong{color:#a3541d}
-.fin-modulo-lista{display:grid;gap:8px}
-.fin-modulo-lista div{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:#3c4b5e;border-bottom:1px dashed #edf0f4;padding-bottom:6px}
-.fin-modulo-lista div:last-child{border-bottom:0}
-.fin-form{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;align-items:flex-end;padding:16px;border:1px solid #e0e6ee;border-radius:12px;background:#fff}
-.fin-form label,.fin-forma label{display:grid;gap:5px;font-size:10px;font-weight:700;color:#52657c;text-transform:uppercase;letter-spacing:.6px}
-.fin-form input,.fin-form select,.fin-forma input,.fin-forma select{padding:9px 10px;border:1px solid #d5dce6;border-radius:8px;font-size:12px;background:#fff;color:#172333;width:100%}
-.fin-boton{padding:10px 14px;border:0;border-radius:8px;background:#2454ac;color:#fff;font-size:12px;font-weight:700;cursor:pointer}
-.fin-boton:disabled{opacity:.55;cursor:progress}
-.fin-boton-secundario{padding:7px 10px;border:1px solid #d5dce6;border-radius:7px;background:#fff;color:#3c4b5e;font-size:11px;font-weight:700;cursor:pointer}
-.fin-boton-secundario:disabled{opacity:.5;cursor:progress}
-.fin-aviso{padding:11px 13px;border-radius:8px;font-size:12px;line-height:1.5}
-.fin-error{background:#fff2f0;color:#aa3b32}
-.fin-nota{background:#f4f8ff;color:#2f4c86}
-.fin-vacio{padding:16px;border:1px dashed #d5dce6;border-radius:10px;color:#7b8796;font-size:12px;background:#fafbfd}
-.fin-tabla-wrap{overflow:auto;border:1px solid #e0e6ee;border-radius:12px;background:#fff}
-.fin-tabla{width:100%;border-collapse:collapse;font-size:12px;color:#22314a}
-.fin-tabla th{position:sticky;top:0;text-align:left;padding:10px;background:#f2f5f9;color:#52657c;font-size:10px;text-transform:uppercase;letter-spacing:.6px;white-space:nowrap}
-.fin-tabla td{padding:9px 10px;border-top:1px solid #eef1f5;vertical-align:top}
-.fin-tabla tfoot td{font-weight:800;background:#f7f9fc;color:#1c2c40}
-.fin-tabla .fin-mono{font-variant-numeric:tabular-nums;white-space:nowrap}
-.fin-partidas{display:grid;gap:3px;font-size:11px;color:#5a6a80}
-.fin-pestanas{display:flex;gap:8px;flex-wrap:wrap}
-.fin-pestana{padding:8px 12px;border:1px solid #d5dce6;border-radius:999px;background:#fff;color:#3c4b5e;font-size:11px;font-weight:700;cursor:pointer}
-.fin-input-real{width:120px;padding:6px 8px;border:1px solid #d5dce6;border-radius:7px;font-size:11px}
-.fin-pestana.active{background:#2454ac;border-color:#2454ac;color:#fff}
-.fin-controles{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
-.fin-nota-pie{color:#7b8796;font-size:10px;line-height:1.6}
-.fin-forma{display:grid;gap:12px;padding:16px;border:1px solid #e0e6ee;border-radius:12px;background:#fff}
-.fin-forma .fin-fila{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-.fin-acciones{display:flex;gap:6px;flex-wrap:wrap}
-.fin-seccion{display:grid;gap:12px}
-@media(max-width:1100px){.fin-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.fin-form{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:700px){.fin-grid{grid-template-columns:1fr}.fin-form,.fin-forma .fin-fila{grid-template-columns:1fr}.fin-heading h1{font-size:23px}.fin-tabla th,.fin-tabla td{padding:8px}}
-
-/* Paleta propia de Finanzas */
-.finanzas-app{--fin-ink:#183047;--fin-muted:#607487;--fin-teal:#087f8c;--fin-teal-deep:#086572;--fin-sand:#f2f6f5;--fin-line:#d7e5e3;--fin-gold:#e8b94f}
-.finanzas-app .installation-main{background:linear-gradient(180deg,#f3f8f7 0%,#f7f9fc 55%)}
+/* Estilos del módulo Finanzas — Dashboard rediseñado y vistas contables */
+.finanzas-app{--fin-ink:#102a3c;--fin-muted:#5c7080;--fin-teal:#087f8c;--fin-teal-deep:#065f6a;--fin-teal-soft:#e8f5f5;--fin-bg:#f2f6f7;--fin-surface:#ffffff;--fin-line:#dbe6e9;--fin-ok:#146c53;--fin-ok-bg:#e6f6f0;--fin-warn:#9a5508;--fin-warn-bg:#fef4e4;--fin-danger:#a12c2c;--fin-danger-bg:#fdeeee;--fin-gold:#e8b94f;--fin-radius:14px;--fin-shadow:0 1px 2px rgba(16,42,60,.04),0 8px 24px rgba(16,42,60,.05)}
+.finanzas-app .installation-main{background:var(--fin-bg)}
 .finanzas-app .installation-sidebar{background:#123247;color:#f5fafb}
 .finanzas-app .installation-nav a{border-radius:10px;color:#d8e8e8}
 .finanzas-app .installation-nav a:hover,.finanzas-app .installation-nav a:focus-visible{background:#1d4d60;color:#fff}
-.finanzas-app .fin-heading h1,.finanzas-app .fin-card h2{color:var(--fin-ink)}
-.finanzas-app .fin-card{border-color:var(--fin-line);box-shadow:0 8px 24px #1232470b}
-.finanzas-app .fin-boton{background:var(--fin-teal);box-shadow:0 3px 8px #087f8c26;transition:background .15s,transform .15s,box-shadow .15s}
-.finanzas-app .fin-boton:hover:not(:disabled){background:var(--fin-teal-deep);transform:translateY(-1px);box-shadow:0 5px 12px #087f8c35}
-.finanzas-app .fin-boton-secundario{border-color:#a8cdca;background:#e9f5f3;color:#075d66;transition:background .15s,border-color .15s}
-.finanzas-app .fin-boton-secundario:hover:not(:disabled){border-color:var(--fin-teal);background:#d8eeeb}
-.finanzas-app :is(button,a,input,select):focus-visible{outline:3px solid #e8b94f;outline-offset:2px}
-.finanzas-app .fin-pestana.active{background:var(--fin-teal);border-color:var(--fin-teal)}
-.finanzas-app .fin-tabla th{background:#e8f1f0;color:#24485a}
 .finanzas-app .module-navbar-link.active{background:var(--fin-teal);border-color:var(--fin-teal);color:#fff}
 .finanzas-app .module-navbar-link.active .module-navbar-icon{background:#ffffff30;color:#fff}
 .finanzas-app .module-navbar-link:hover{background:#123247;color:#fff}
-@media(max-width:760px){.finanzas-app .installation-main-inner{padding:14px}.finanzas-app .fin-heading{align-items:stretch}.finanzas-app .fin-controles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}.finanzas-app .fin-controles label{min-width:0}.finanzas-app .fin-controles button{grid-column:1/-1;min-height:44px}.finanzas-app .fin-form{grid-template-columns:1fr}.finanzas-app .fin-card{padding:15px}.finanzas-app .fin-kpi strong{font-size:clamp(19px,6vw,23px)}.finanzas-app .fin-acciones{min-width:180px}}
+.finanzas-app :is(button,a,input,select):focus-visible{outline:3px solid var(--fin-gold);outline-offset:2px}
+
+.fin-main-inner{display:grid;gap:20px;max-width:1360px}
+.fin-dashboard{display:grid;gap:18px;min-width:0}
+.fin-seccion{display:grid;gap:14px;min-width:0}
+
+/* Encabezado y controles de periodo */
+.fin-dash-header{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap}
+.fin-dash-header h1,.fin-heading h1{margin:6px 0 4px;font-size:28px;line-height:1.15;letter-spacing:-.02em;color:var(--fin-ink)}
+.fin-dash-header p,.fin-heading p{margin:0;color:var(--fin-muted);font-size:13px;line-height:1.5;max-width:620px}
+.fin-eyebrow{color:var(--fin-teal);font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+.fin-dash-controls{display:grid;gap:10px;justify-items:end;min-width:0}
+.fin-presets{display:flex;gap:6px;flex-wrap:wrap}
+.fin-preset{padding:6px 11px;border:1px solid var(--fin-line);border-radius:999px;background:var(--fin-surface);color:var(--fin-muted);font-size:11px;font-weight:700;text-decoration:none;transition:background .15s,color .15s,border-color .15s}
+.fin-preset:hover{border-color:var(--fin-teal);color:var(--fin-teal)}
+.fin-preset.active{background:#123247;border-color:#123247;color:#fff}
+.fin-date-bar{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}
+.fin-date-bar label,.fin-controles label,.fin-form label,.fin-forma label{display:grid;gap:4px;font-size:10px;font-weight:700;color:#486073;text-transform:uppercase;letter-spacing:.06em;min-width:0}
+.fin-date-bar input,.fin-controles input,.fin-controles select,.fin-form input,.fin-form select,.fin-forma input,.fin-forma select{box-sizing:border-box;min-width:0;max-width:100%;padding:8px 10px;border:1px solid #c9d8dc;border-radius:8px;font-size:12px;background:#fff;color:var(--fin-ink)}
+
+/* Banner de sincronización con Libro Mayor */
+.fin-sync-banner{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:14px 18px;border-radius:var(--fin-radius);border:1px solid var(--fin-line);background:var(--fin-surface);box-shadow:var(--fin-shadow)}
+.fin-sync-pendiente{border-color:#f0cf99;background:#fffaf0}
+.fin-sync-cerrado{border-color:#f2c2c2;background:#fff6f6}
+.fin-sync-ok{border-color:#b7e3d4;background:#f3fbf8}
+.fin-sync-info{display:flex;align-items:flex-start;gap:12px;min-width:0;flex:1}
+.fin-sync-dot{width:10px;height:10px;border-radius:999px;margin-top:5px;flex:0 0 auto;background:var(--fin-ok)}
+.fin-sync-pendiente .fin-sync-dot{background:#d98216}
+.fin-sync-cerrado .fin-sync-dot{background:var(--fin-danger)}
+.fin-sync-info strong{display:block;font-size:13px;color:var(--fin-ink)}
+.fin-sync-info p{margin:2px 0 0;font-size:12px;color:var(--fin-muted)}
+.fin-sync-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.fin-sync-msg{width:100%;margin:4px 0 0}
+
+/* KPIs ejecutivos */
+.fin-kpi-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px}
+.fin-kpi-card{padding:18px;border-radius:var(--fin-radius);border:1px solid var(--fin-line);background:var(--fin-surface);box-shadow:var(--fin-shadow);display:grid;gap:8px;position:relative;overflow:hidden}
+.fin-kpi-card::before{content:'';position:absolute;inset:0 auto 0 0;width:4px;background:var(--fin-teal)}
+.fin-kpi-ingreso::before{background:#087f8c}
+.fin-kpi-costo::before{background:#c26a26}
+.fin-kpi-utilidad::before{background:#146c53}
+.fin-kpi-alerta-card::before{background:#a12c2c}
+.fin-kpi-ahorro::before{background:#d99f1b}
+.fin-kpi-inversion::before{background:#6650a4}
+.fin-kpi-label{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--fin-muted)}
+.fin-kpi-value{font-size:24px;line-height:1.1;letter-spacing:-.02em;color:var(--fin-ink)}
+.fin-kpi-utilidad .fin-kpi-value{color:var(--fin-ok)}
+.fin-kpi-alerta-card .fin-kpi-value{color:var(--fin-danger)}
+.fin-kpi-foot{font-size:12px;color:var(--fin-muted);padding-top:6px;border-top:1px dashed #e5edf0}
+.fin-kpi-foot b{color:var(--fin-ink);font-weight:700}
+
+.fin-progress{height:7px;border-radius:999px;background:#e5edf0;overflow:hidden}
+.fin-progress span{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--fin-teal),#1ba098)}
+.fin-kpi-ahorro .fin-progress span{background:linear-gradient(90deg,#d99f1b,#e8b94f)}
+.fin-progress-sm{height:6px}
+
+/* Panel destacado de Instalaciones */
+.fin-card{padding:20px;border:1px solid var(--fin-line);border-radius:var(--fin-radius);background:var(--fin-surface);box-shadow:var(--fin-shadow);min-width:0}
+.fin-card h2{margin:0;font-size:16px;color:var(--fin-ink)}
+.fin-card-head-row{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
+.fin-subtexto{margin:4px 0 0;font-size:12px;color:var(--fin-muted)}
+.fin-inst-panel{display:grid;gap:16px}
+.fin-inst-top{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap}
+.fin-inst-top h2{margin-top:4px;font-size:18px}
+.fin-inst-cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.fin-inst-box{padding:16px;border-radius:12px;border:1px solid var(--fin-line);background:#f8fbfb;display:grid;gap:14px;min-width:0}
+.fin-inst-box-primary{border-color:#b7dde0;background:#f0f9fa}
+.fin-inst-box-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.fin-inst-box-head h3{margin:0;font-size:13px;font-weight:800;color:var(--fin-ink);text-transform:uppercase;letter-spacing:.05em}
+.fin-inst-box-head span{font-size:11px;color:var(--fin-muted)}
+.fin-inst-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.fin-inst-metrics div{display:grid;gap:2px}
+.fin-inst-metrics small{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--fin-muted)}
+.fin-inst-metrics strong{font-size:18px;color:var(--fin-ink)}
+.fin-inst-net strong{color:var(--fin-ok)}
+.fin-inst-sync-meta{display:grid;gap:6px;padding-top:10px;border-top:1px dashed #d3e2e6;font-size:11px;color:var(--fin-muted)}
+.fin-inst-sync-meta a{color:var(--fin-teal);font-weight:700;text-decoration:none}
+
+/* Tarjetas por módulo */
+.fin-modules-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.fin-mod-card{padding:16px;border:1px solid var(--fin-line);border-radius:var(--fin-radius);background:var(--fin-surface);box-shadow:var(--fin-shadow);display:grid;gap:8px;align-content:start;min-width:0}
+.fin-mod-card-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.fin-mod-card-head small{font-size:11px;color:var(--fin-muted)}
+.fin-mod-card h3{margin:0;font-size:13px;font-weight:700;color:var(--fin-muted)}
+.fin-mod-amount{font-size:21px;color:var(--fin-ink)}
+.fin-mod-meta{display:grid;gap:4px;font-size:11px;color:var(--fin-muted);padding-top:6px;border-top:1px dashed #e5edf0}
+.fin-inline-link{font-size:11px;font-weight:700;color:var(--fin-teal);text-decoration:none}
+.fin-inline-link:hover{text-decoration:underline}
+
+/* Badges y pills */
+.fin-mod-badge{display:inline-flex;align-items:center;padding:3px 8px;border-radius:999px;font-size:10px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+.fin-mod-instalacion{background:#e2f3f5;color:#065f6a}
+.fin-mod-clientes{background:#e8eefc;color:#27478c}
+.fin-mod-escuelas{background:#f2ecfa;color:#5a378a}
+.fin-mod-libreria{background:#fef3e2;color:#8e5308}
+.fin-mod-manual{background:#edf1f3;color:#3c505e}
+
+.fin-pill{display:inline-flex;align-items:center;padding:3px 8px;border-radius:999px;font-size:10px;font-weight:700;white-space:nowrap}
+.fin-pill-ok{background:var(--fin-ok-bg);color:var(--fin-ok)}
+.fin-pill-warn{background:var(--fin-warn-bg);color:var(--fin-warn)}
+.fin-pill-danger{background:var(--fin-danger-bg);color:var(--fin-danger)}
+.fin-pill-neutral{background:#edf1f3;color:#4a5f6f}
+
+/* Movimientos filtrables */
+.fin-movimientos-card{display:grid;gap:14px}
+.fin-mov-header{display:flex;justify-content:space-between;align-items:flex-end;gap:14px;flex-wrap:wrap}
+.fin-mov-search input{box-sizing:border-box;min-width:240px;padding:8px 12px;border:1px solid #c9d8dc;border-radius:999px;font-size:12px;background:#fff;color:var(--fin-ink)}
+.fin-mov-filtros{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.fin-mov-estado-select{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:700;color:var(--fin-muted)}
+.fin-mov-estado-select select{padding:6px 10px;border:1px solid #c9d8dc;border-radius:8px;font-size:12px;background:#fff;color:var(--fin-ink)}
+.fin-chip-count{opacity:.75;font-weight:700;margin-left:2px}
+.fin-cell-sub{font-size:11px;color:var(--fin-muted);margin-top:2px}
+.fin-num{text-align:right!important}
+
+/* Grid secundario (Ahorro + Vencimientos) */
+.fin-secondary-grid{display:grid;grid-template-columns:1.25fr 1fr;gap:14px;align-items:start}
+.fin-secondary-col{display:grid;gap:14px;min-width:0}
+.fin-dash-footer{display:grid;gap:8px}
+.fin-gastos-chart{display:grid;gap:14px}
+.fin-gastos-chart-body{display:grid;grid-template-columns:minmax(180px,.8fr) minmax(0,1.2fr);gap:24px;align-items:center}
+.fin-gastos-pie{width:min(100%,260px);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;justify-self:center}
+.fin-gastos-pie-total{width:58%;aspect-ratio:1;border-radius:50%;display:grid;align-content:center;justify-items:center;gap:4px;background:#fff;text-align:center;padding:10px;box-sizing:border-box}
+.fin-gastos-pie-total small{font-size:10px;color:var(--fin-muted)}
+.fin-gastos-pie-total strong{font-size:17px;color:var(--fin-ink)}
+.fin-gastos-leyenda{display:grid;gap:8px;list-style:none;padding:0;margin:0}
+.fin-gastos-leyenda li{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:4px 8px;align-items:center;font-size:12px}
+.fin-gastos-color{width:10px;height:10px;border-radius:50%;grid-row:span 3}
+.fin-gastos-leyenda-nombre{overflow-wrap:anywhere;color:var(--fin-ink)}
+.fin-gastos-leyenda strong{font-variant-numeric:tabular-nums;color:var(--fin-ink)}
+.fin-gastos-leyenda small{grid-column:2/4;color:var(--fin-muted);font-variant-numeric:tabular-nums}
+
+/* Clases compartidas por subpáginas (Contabilidad, Costos, Otros ingresos, Gastos) */
+.fin-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;flex-wrap:wrap}
+.fin-rango{padding:8px 12px;border:1px solid var(--fin-line);border-radius:9px;background:#fff;color:#3c4b5e;font-size:11px;font-weight:700}
+.fin-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.fin-kpi{display:grid;gap:6px}
+.fin-kpi span{color:var(--fin-muted);font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
+.fin-kpi strong{font-size:23px;letter-spacing:-.02em;color:var(--fin-ink)}
+.fin-kpi small{color:var(--fin-muted);font-size:10px}
+.fin-kpi-ok strong{color:var(--fin-ok)}
+.fin-kpi-alerta strong{color:var(--fin-warn)}
+.fin-modulo-lista{display:grid;gap:8px}
+.fin-modulo-lista div{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:#334b5b;border-bottom:1px dashed #e6edf0;padding-bottom:6px}
+.fin-modulo-lista div:last-child{border-bottom:0}
+.fin-form{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;align-items:flex-end;padding:16px;border:1px solid var(--fin-line);border-radius:var(--fin-radius);background:#fff;box-shadow:var(--fin-shadow)}
+.fin-forma{display:grid;gap:12px;padding:16px;border:1px solid var(--fin-line);border-radius:var(--fin-radius);background:#fff}
+.fin-forma .fin-fila{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.fin-boton{padding:9px 14px;border:0;border-radius:8px;background:var(--fin-teal);color:#fff;font-size:12px;font-weight:700;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:background .15s,transform .15s}
+.fin-boton:hover:not(:disabled){background:var(--fin-teal-deep);transform:translateY(-1px)}
+.fin-boton:disabled{opacity:.55;cursor:progress}
+.fin-boton-secundario{padding:7px 12px;border:1px solid #b5cfd3;border-radius:8px;background:#edf6f6;color:var(--fin-teal-deep);font-size:11px;font-weight:700;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;transition:background .15s,border-color .15s}
+.fin-boton-secundario:hover:not(:disabled){border-color:var(--fin-teal);background:#dceef0}
+.fin-boton-secundario:disabled{opacity:.5;cursor:progress}
+.fin-aviso{padding:11px 14px;border-radius:10px;font-size:12px;line-height:1.5;margin:0}
+.fin-error{background:var(--fin-danger-bg);color:var(--fin-danger);border:1px solid #f4cccc}
+.fin-nota{background:#eef6fa;color:#1e4d63;border:1px solid #cee3ec}
+.fin-vacio{padding:18px;border:1px dashed #c8d8dc;border-radius:10px;color:var(--fin-muted);font-size:12px;background:#f8fbfb;margin:0}
+.fin-tabla-wrap{width:100%;max-width:100%;overflow:auto;border:1px solid var(--fin-line);border-radius:12px;background:#fff;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+.fin-tabla{width:100%;border-collapse:collapse;font-size:12px;color:var(--fin-ink)}
+.fin-tabla th{position:sticky;top:0;text-align:left;padding:10px 12px;background:#eaf2f3;color:#274a5a;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap}
+.fin-tabla td{padding:10px 12px;border-top:1px solid #eef3f5;vertical-align:top}
+.fin-tabla tbody tr:hover{background:#f7fbfb}
+.fin-tabla tfoot td{font-weight:800;background:#f2f7f8;color:var(--fin-ink);border-top:2px solid var(--fin-line)}
+.fin-mono{font-variant-numeric:tabular-nums;white-space:nowrap}
+.fin-partidas{display:grid;gap:3px;font-size:11px;color:#4a6070}
+.fin-pestanas{display:flex;gap:6px;flex-wrap:wrap}
+.fin-pestana{padding:7px 12px;border:1px solid #cddce0;border-radius:999px;background:#fff;color:#3c505e;font-size:11px;font-weight:700;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+.fin-pestana:hover{border-color:var(--fin-teal);color:var(--fin-teal)}
+.fin-pestana.active{background:var(--fin-teal);border-color:var(--fin-teal);color:#fff}
+.fin-input-real{width:120px;padding:6px 8px;border:1px solid #c9d8dc;border-radius:7px;font-size:11px;box-sizing:border-box}
+.fin-controles{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;min-width:0}
+.fin-nota-pie{color:var(--fin-muted);font-size:11px;line-height:1.55;margin:0}
+.fin-acciones{display:flex;gap:6px;flex-wrap:wrap}
+
+/* Resumen de barra en Contabilidad */
+.fin-mayor-resumen{display:flex;gap:14px;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:12px 16px;border:1px solid var(--fin-line);border-radius:12px;background:#f5fafb;font-size:12px;color:var(--fin-ink)}
+.fin-mayor-totales{display:flex;gap:18px;flex-wrap:wrap}
+.fin-mayor-totales span{display:inline-flex;gap:6px;align-items:baseline;color:var(--fin-muted)}
+.fin-mayor-totales strong{color:var(--fin-ink)}
+
+/* Responsivo */
+@media(max-width:1180px){
+  .fin-kpi-grid,.fin-modules-grid,.fin-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .fin-inst-cols,.fin-secondary-grid{grid-template-columns:1fr}
+  .fin-form{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+@media(max-width:760px){
+  .finanzas-app .installation-main-inner{padding:12px}
+  .fin-dash-header{align-items:stretch;gap:12px}
+  .fin-dash-controls{justify-items:stretch;width:100%}
+  .fin-date-bar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+  .fin-date-bar button{grid-column:1/-1;min-height:42px}
+  .fin-dash-header h1,.fin-heading h1{font-size:23px}
+  .fin-kpi-grid,.fin-modules-grid,.fin-grid{grid-template-columns:1fr}
+  .fin-inst-metrics{grid-template-columns:1fr 1fr}
+  .fin-card{padding:15px}
+  .fin-gastos-chart-body{grid-template-columns:1fr}
+  .fin-gastos-pie{width:min(100%,220px)}
+  .fin-form,.fin-forma .fin-fila{grid-template-columns:1fr}
+  .fin-controles{display:grid;grid-template-columns:1fr;width:100%}
+  .fin-controles button,.fin-form>.fin-boton{width:100%;min-height:42px}
+  .fin-mov-search,.fin-mov-search input{width:100%;min-width:0}
+  .fin-tabla{min-width:640px}
+  .fin-kpi-value{font-size:21px}
+}
+
+@media(max-width:380px){
+  .finanzas-app .installation-main-inner{padding:10px}
+  .fin-inst-metrics{grid-template-columns:1fr}
+  .fin-card{padding:12px}
+}
