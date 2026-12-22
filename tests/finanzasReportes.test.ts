@@ -4,6 +4,7 @@ import {
   balanceGeneralDesdeSaldos,
   agruparDistribucionGastos,
   basesVigentesDesdeAsientos,
+  calcularMontoObligatorio,
   compararGastosEsperados,
   elegirAsientoVigente,
   estadoResultadosDesdeMayor,
@@ -55,7 +56,7 @@ test("el balance general cuadra activo contra pasivo, capital y utilidad", () =>
   assert.equal(balance.cuadra, true);
 });
 
-test("el resumen agrupa ingresos por m?dulo y aparta ahorro sobre la utilidad neta", () => {
+test("el resumen calcula ahorro e inversión obligatorios al 10% de la utilidad neta", () => {
   const filas = [
     mayor("ingreso", 0, 800, "escuelas"),
     mayor("ingreso", 0, 200, "instalacion"),
@@ -63,18 +64,18 @@ test("el resumen agrupa ingresos por m?dulo y aparta ahorro sobre la utilidad ne
     mayor("costo", 300, 0, "manual"),
     mayor("gasto", 100, 0, "manual"),
   ];
-  const resumen = resumenDesdeMayor(filas, 20);
+  const resumen = resumenDesdeMayor(filas);
   assert.equal(resumen.ingresosTotales, 900);
   assert.equal(resumen.utilidadNeta, 500);
-  assert.equal(resumen.ahorroSugerido, 100);
+  assert.equal(resumen.ahorroObligatorio, 50);
+  assert.equal(resumen.fondoInversionObligatorio, 50);
   assert.equal(resumen.tratamientoIva, "no-separable");
   const escuelas = resumen.ingresosPorModulo.find((fila) => fila.modulo === "escuelas");
   const libreria = resumen.ingresosPorModulo.find((fila) => fila.modulo === "libreria");
   assert.equal(escuelas?.monto, 800);
   assert.equal(libreria?.monto, -100);
-  const conOtroPorcentaje = resumenDesdeMayor(filas, 30);
-  assert.equal(conOtroPorcentaje.ahorroSugerido, 150);
-  assert.equal(resumenDesdeMayor(filas, 20).porcentajeAhorro, 20);
+  assert.equal(resumen.porcentajeAhorro, 10);
+  assert.equal(resumen.porcentajeFondoInversion, 10);
 });
 
 
@@ -84,16 +85,19 @@ test("el resumen agrupa costos por m?dulo para mostrar costos de instalaciones",
     mayor("costo", 250, 0, "instalacion"),
     mayor("costo", 50, 0, "manual"),
   ];
-  const resumen = resumenDesdeMayor(filas, 20);
+  const resumen = resumenDesdeMayor(filas);
   assert.equal(resumen.costos, 300);
   const inst = resumen.costosPorModulo.find((fila) => fila.modulo === "instalacion");
   const manual = resumen.costosPorModulo.find((fila) => fila.modulo === "manual");
   assert.equal(inst?.monto, 250);
   assert.equal(manual?.monto, 50);
 });
-test("el ahorro sugerido es cero cuando la utilidad neta es negativa", () => {
+test("los fondos obligatorios son cero cuando la utilidad neta no es positiva", () => {
   const filas = [mayor("ingreso", 0, 100), mayor("gasto", 250, 0)];
-  assert.equal(resumenDesdeMayor(filas, 20).ahorroSugerido, 0);
+  const resumen = resumenDesdeMayor(filas);
+  assert.equal(resumen.ahorroObligatorio, 0);
+  assert.equal(resumen.fondoInversionObligatorio, 0);
+  assert.equal(calcularMontoObligatorio(1000, 10), 100);
 });
 
 test("la gráfica de gastos calcula porcentajes por categoría o destinatario sin duplicar montos", () => {

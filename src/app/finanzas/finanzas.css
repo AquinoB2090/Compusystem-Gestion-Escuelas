@@ -42,7 +42,7 @@
 .fin-sync-msg{width:100%;margin:4px 0 0}
 
 /* KPIs ejecutivos */
-.fin-kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.fin-kpi-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px}
 .fin-kpi-card{padding:18px;border-radius:var(--fin-radius);border:1px solid var(--fin-line);background:var(--fin-surface);box-shadow:var(--fin-shadow);display:grid;gap:8px;position:relative;overflow:hidden}
 .fin-kpi-card::before{content:'';position:absolute;inset:0 auto 0 0;width:4px;background:var(--fin-teal)}
 .fin-kpi-ingreso::before{background:#087f8c}
@@ -50,6 +50,7 @@
 .fin-kpi-utilidad::before{background:#146c53}
 .fin-kpi-alerta-card::before{background:#a12c2c}
 .fin-kpi-ahorro::before{background:#d99f1b}
+.fin-kpi-inversion::before{background:#6650a4}
 .fin-kpi-label{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--fin-muted)}
 .fin-kpi-value{font-size:24px;line-height:1.1;letter-spacing:-.02em;color:var(--fin-ink)}
 .fin-kpi-utilidad .fin-kpi-value{color:var(--fin-ok)}

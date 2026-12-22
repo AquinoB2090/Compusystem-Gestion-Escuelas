@@ -55,9 +55,14 @@ export interface ResumenFinanzas {
   gastos: number;
   utilidadNeta: number;
   porcentajeAhorro: number;
-  ahorroSugerido: number;
+  ahorroObligatorio: number;
+  porcentajeFondoInversion: number;
+  fondoInversionObligatorio: number;
   tratamientoIva: 'no-separable';
 }
+
+export const PORCENTAJE_AHORRO_OBLIGATORIO = 10;
+export const PORCENTAJE_FONDO_INVERSION_OBLIGATORIO = 10;
 
 export interface GastoFijoVencible {
   id: number;
@@ -249,6 +254,10 @@ const centavos = (valor: number) => Math.round((valor + Number.EPSILON) * 100) /
 export const numero = (valor: number | string | null | undefined): number =>
   centavos(Number(valor ?? 0) || 0);
 
+export function calcularMontoObligatorio(utilidadNeta: number, porcentaje: number): number {
+  return utilidadNeta > 0 ? centavos(utilidadNeta * porcentaje / 100) : 0;
+}
+
 export interface FilaDistribucionGasto {
   categoria: string;
   pagadoA: string | null;
@@ -336,10 +345,7 @@ export function balanceGeneralDesdeSaldos(
   };
 }
 
-export function resumenDesdeMayor(
-  filas: readonly FilaMayorContable[],
-  porcentajeAhorro: number | string,
-): ResumenFinanzas {
+export function resumenDesdeMayor(filas: readonly FilaMayorContable[]): ResumenFinanzas {
   const resultados = estadoResultadosDesdeMayor(filas);
   const montos = new Map<string, number>();
   const costosMontos = new Map<string, number>();
@@ -352,9 +358,7 @@ export function resumenDesdeMayor(
       costosMontos.set(fila.origen_modulo, centavos((costosMontos.get(fila.origen_modulo) ?? 0) + (-saldo)));
     }
   }
-  const porcentaje = Math.min(100, Math.max(0, Number(porcentajeAhorro) || 0));
   const utilidad = resultados.utilidadNeta;
-  const ahorroSugerido = utilidad > 0 ? centavos(utilidad * porcentaje / 100) : 0;
   return {
     ingresosPorModulo: [...montos.entries()].map(([modulo, monto]) => ({ modulo, monto })),
     costosPorModulo: [...costosMontos.entries()].map(([modulo, monto]) => ({ modulo, monto })),
@@ -362,8 +366,10 @@ export function resumenDesdeMayor(
     costos: resultados.costos,
     gastos: resultados.gastos,
     utilidadNeta: utilidad,
-    porcentajeAhorro: centavos(porcentaje),
-    ahorroSugerido,
+    porcentajeAhorro: PORCENTAJE_AHORRO_OBLIGATORIO,
+    ahorroObligatorio: calcularMontoObligatorio(utilidad, PORCENTAJE_AHORRO_OBLIGATORIO),
+    porcentajeFondoInversion: PORCENTAJE_FONDO_INVERSION_OBLIGATORIO,
+    fondoInversionObligatorio: calcularMontoObligatorio(utilidad, PORCENTAJE_FONDO_INVERSION_OBLIGATORIO),
     tratamientoIva: 'no-separable',
   };
 }

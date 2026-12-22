@@ -4,8 +4,11 @@ import { esISODate, fechaActualGuatemala } from '@/lib/finanzasIngresos';
 import {
   MENSAJE_IVA_PENDIENTE,
   basesVigentesDesdeAsientos,
+  calcularMontoObligatorio,
   numero,
   proximoVencimiento,
+  PORCENTAJE_AHORRO_OBLIGATORIO,
+  PORCENTAJE_FONDO_INVERSION_OBLIGATORIO,
   quetzal,
   resumenDesdeMayor,
   resumirInstalaciones,
@@ -140,8 +143,8 @@ export default async function FinanzasResumenPage({ searchParams }: { searchPara
     mayorRes,
     asientosRes,
     periodosRes,
-    configRes,
     apartadosRes,
+    apartadosPeriodoRes,
     gastosFijosRes,
     gastosFijosRegistrosRes,
     consumosRes,
@@ -157,8 +160,9 @@ export default async function FinanzasResumenPage({ searchParams }: { searchPara
     cargarPaginasFinanzas((offset, limite) => supabase.from('finanzas_asientos')
       .select('id,fecha,origen_modulo,origen_id,estado,reversa_de_id').order('id').range(offset, limite)),
     supabase.from('finanzas_periodos').select('id,tipo,fecha_inicio,fecha_fin,estado').order('fecha_inicio', { ascending: false }).limit(60),
-    supabase.from('finanzas_configuracion').select('porcentaje_ahorro,marco_contable,moneda').eq('id', true).maybeSingle(),
-    supabase.from('finanzas_ahorros_apartados').select('id,fecha,monto,descripcion').order('fecha', { ascending: false }).limit(6),
+    supabase.from('finanzas_ahorros_apartados').select('id,fecha,monto,descripcion,tipo_fondo').order('fecha', { ascending: false }).order('id', { ascending: false }).limit(6),
+    cargarPaginasFinanzas((offset, limite) => supabase.from('finanzas_ahorros_apartados')
+      .select('monto,tipo_fondo').gte('fecha', desde).lte('fecha', hasta).order('fecha').order('id').range(offset, limite)),
     supabase.from('finanzas_gastos_fijos').select('id,descripcion,periodicidad,monto,dia_pago,activo,creado_en').eq('activo', true).order('creado_en').limit(50),
     cargarPaginasFinanzas((offset, limite) => supabase.from('finanzas_gastos_fijos_registros')
       .select('gasto_fijo_id,periodo,monto,pagado_a,finanzas_gastos_fijos(descripcion)')
@@ -179,8 +183,8 @@ export default async function FinanzasResumenPage({ searchParams }: { searchPara
       .select('id,numero,monto_cobrado,entregado_en').eq('estado', 'entregado').gte('entregado_en', inicio).lt('entregado_en', fin).order('id').range(offset, limite)),
   ]);
 
-  const errorCritico = mayorRes.error || asientosRes.error || periodosRes.error || configRes.error;
-  const errorFuentes = gastosFijosRegistrosRes.error || consumosRes.error || liquidacionesRes.error || ventasRes.error || salidasTodasRes.error || otrosIngresosRes.error || costosManualesRes.error;
+  const errorCritico = mayorRes.error || asientosRes.error || periodosRes.error;
+  const errorFuentes = apartadosRes.error || apartadosPeriodoRes.error || gastosFijosRegistrosRes.error || consumosRes.error || liquidacionesRes.error || ventasRes.error || salidasTodasRes.error || otrosIngresosRes.error || costosManualesRes.error;
 
   const filasMayor = mayorRes.data as unknown as FilaMayorContable[];
   const asientos = asientosRes.data as Array<{ id: number; fecha: string; origen_modulo: string; origen_id: string; estado: string; reversa_de_id: number | null }>;
@@ -188,8 +192,7 @@ export default async function FinanzasResumenPage({ searchParams }: { searchPara
   const periodos = (periodosRes.data ?? []) as Array<{ id: number; tipo: string; fecha_inicio: string; fecha_fin: string; estado: string }>;
   const periodoAbierto = rangoCubiertoPorPeriodosAbiertos(desde, hasta, periodos);
 
-  const porcentaje = numero(configRes.data?.porcentaje_ahorro ?? 20);
-  const resumenLibro = resumenDesdeMayor(filasMayor, porcentaje);
+  const resumenLibro = resumenDesdeMayor(filasMayor);
   const ingresoLibroPorModulo = new Map(resumenLibro.ingresosPorModulo.map((item) => [item.modulo, item.monto]));
   const costoLibroPorModulo = new Map(resumenLibro.costosPorModulo.map((item) => [item.modulo, item.monto]));
 
@@ -294,15 +297,27 @@ export default async function FinanzasResumenPage({ searchParams }: { searchPara
   const totalCobradoPeriodo = Math.round((liquidacionesTotal + ventasLibreriaTotal + instalacionesPeriodo.cobrado + otrosIngresosTotal) * 100) / 100;
   const totalInvertidoYGastosPeriodo = Math.round((instalacionesPeriodo.invertido + instalacionesPeriodo.descuentoFactura + costosManualesTotal + resumenLibro.gastos) * 100) / 100;
   const utilidadEstimadaPeriodo = Math.round((totalCobradoPeriodo - totalInvertidoYGastosPeriodo) * 100) / 100;
-  const ahorroSugeridoEstimado = utilidadEstimadaPeriodo > 0 ? Math.round((utilidadEstimadaPeriodo * porcentaje / 100) * 100) / 100 : 0;
+  const ahorroObligatorioEstimado = calcularMontoObligatorio(utilidadEstimadaPeriodo, PORCENTAJE_AHORRO_OBLIGATORIO);
+  const inversionObligatoriaEstimada = calcularMontoObligatorio(utilidadEstimadaPeriodo, PORCENTAJE_FONDO_INVERSION_OBLIGATORIO);
 
   const pendientesIngresoTotal = instalacionesPeriodo.ingresosPendientes + liqPendientes + ventasPendientes;
   const montoPendienteIngresoTotal = Math.round((instalacionesPeriodo.montoPendienteIngreso + liqPendienteMonto + ventasPendienteMonto) * 100) / 100;
   const contabilizadosPeriodoCount = new Set(filasMayor.map((fila) => `${fila.fecha}|${fila.origen_id}`)).size;
 
   const apartados = apartadosRes.data ?? [];
-  const apartadoAcumulado = apartados.reduce((total, fila) => total + numero(fila.monto), 0);
-  const progresoAhorro = ahorroSugeridoEstimado > 0 ? Math.min(100, Math.round((apartadoAcumulado / ahorroSugeridoEstimado) * 100)) : (apartadoAcumulado > 0 ? 100 : 0);
+  const depositosPeriodo = apartadosPeriodoRes.data ?? [];
+  const ahorroDepositadoPeriodo = depositosPeriodo
+    .filter((fila) => fila.tipo_fondo === 'ahorro')
+    .reduce((total, fila) => total + numero(fila.monto), 0);
+  const inversionDepositadaPeriodo = depositosPeriodo
+    .filter((fila) => fila.tipo_fondo === 'inversion')
+    .reduce((total, fila) => total + numero(fila.monto), 0);
+  const progresoAhorro = ahorroObligatorioEstimado > 0
+    ? Math.min(100, Math.round((ahorroDepositadoPeriodo / ahorroObligatorioEstimado) * 100))
+    : (ahorroDepositadoPeriodo > 0 ? 100 : 0);
+  const progresoInversion = inversionObligatoriaEstimada > 0
+    ? Math.min(100, Math.round((inversionDepositadaPeriodo / inversionObligatoriaEstimada) * 100))
+    : (inversionDepositadaPeriodo > 0 ? 100 : 0);
 
   const vencimientos = ((gastosFijosRes.data ?? []) as GastoFijoVencible[])
     .map((gasto) => ({ gasto, fecha: proximoVencimiento(gasto, hoy) }))
@@ -518,13 +533,24 @@ export default async function FinanzasResumenPage({ searchParams }: { searchPara
         </article>
 
         <article className="fin-kpi-card fin-kpi-ahorro">
-          <span className="fin-kpi-label">Ahorro sugerido ({porcentaje}%)</span>
-          <strong className="fin-kpi-value fin-mono">{quetzal(ahorroSugeridoEstimado)}</strong>
+          <span className="fin-kpi-label">Ahorro obligatorio ({PORCENTAJE_AHORRO_OBLIGATORIO}%)</span>
+          <strong className="fin-kpi-value fin-mono">{quetzal(ahorroObligatorioEstimado)}</strong>
           <div className="fin-kpi-foot">
-            <span>Apartado: <b className="fin-mono">{quetzal(apartadoAcumulado)}</b></span>
+            <span>Depositado en el período: <b className="fin-mono">{quetzal(ahorroDepositadoPeriodo)}</b></span>
           </div>
           <div className="fin-progress" aria-label={`Progreso de ahorro: ${progresoAhorro}%`}>
             <span style={{ width: `${progresoAhorro}%` }} />
+          </div>
+        </article>
+
+        <article className="fin-kpi-card fin-kpi-inversion">
+          <span className="fin-kpi-label">Fondo de inversión obligatorio ({PORCENTAJE_FONDO_INVERSION_OBLIGATORIO}%)</span>
+          <strong className="fin-kpi-value fin-mono">{quetzal(inversionObligatoriaEstimada)}</strong>
+          <div className="fin-kpi-foot">
+            <span>Depositado en el período: <b className="fin-mono">{quetzal(inversionDepositadaPeriodo)}</b></span>
+          </div>
+          <div className="fin-progress" aria-label={`Progreso del fondo de inversión: ${progresoInversion}%`}>
+            <span style={{ width: `${progresoInversion}%` }} />
           </div>
         </article>
       </section>
@@ -643,19 +669,20 @@ export default async function FinanzasResumenPage({ searchParams }: { searchPara
 
       <DashboardMovimientos filas={movimientos} />
 
-      <section className="fin-secondary-grid" aria-label="Ahorro y vencimientos">
+      <section className="fin-secondary-grid" aria-label="Fondos obligatorios y vencimientos">
         <div className="fin-secondary-col">
-          <PanelAhorro porcentaje={porcentaje} hoy={hoy} />
+          <PanelAhorro hoy={hoy} />
           <article className="fin-card">
-            <h2>Apartados recientes</h2>
+            <h2>Depósitos recientes</h2>
             {apartados.length ? (
               <div className="fin-tabla-wrap">
                 <table className="fin-tabla">
-                  <thead><tr><th>Fecha</th><th>Descripción</th><th className="fin-num">Monto</th></tr></thead>
+                  <thead><tr><th>Fecha</th><th>Fondo</th><th>Descripción</th><th className="fin-num">Monto</th></tr></thead>
                   <tbody>
                     {apartados.map((fila) => (
                       <tr key={fila.id}>
                         <td className="fin-mono">{fechaCorta(fila.fecha)}</td>
+                        <td>{fila.tipo_fondo === 'inversion' ? 'Inversión' : 'Ahorro'}</td>
                         <td>{fila.descripcion}</td>
                         <td className="fin-mono fin-num">{quetzal(fila.monto)}</td>
                       </tr>
@@ -663,7 +690,7 @@ export default async function FinanzasResumenPage({ searchParams }: { searchPara
                   </tbody>
                 </table>
               </div>
-            ) : <p className="fin-vacio">Todavía no hay apartados de ahorro registrados.</p>}
+            ) : <p className="fin-vacio">Todavía no hay depósitos registrados.</p>}
           </article>
         </div>
 
