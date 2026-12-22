@@ -15,10 +15,18 @@ export async function notificarIngresoFinanzas(
     await sincronizarIngresoPorEvento(adaptador, {
       modulo,
       id,
+      // Criterio conservador M1: no retrofechar ni alterar el asiento original.
+      // La reversión se fecha hoy (Guatemala). Si no hay periodo abierto para hoy, la RPC rechaza
+      // y la operación original no se bloquea: queda pendiente de regularización manual admin.
       fechaReversion: fechaActualGuatemala(),
     });
     return null;
   } catch (error) {
-    return `Finanzas no pudo actualizar el asiento (${mensajeDe(error)}). Regulariza con la sincronización manual por rango.`;
+    const detalle = mensajeDe(error);
+    const cerrado = /periodo|cerrad/i.test(detalle);
+    const accion = cerrado
+      ? 'Abra el periodo contable vigente y luego un administrador puede regularizar con la sincronización manual por rango.'
+      : 'Un administrador puede regularizar con la sincronización manual por rango.';
+    return `Aviso de Finanzas (pendiente de regularización): no se actualizó el asiento automático (${detalle}). La operación original se guardó; no se retrofechó ni se alteró el asiento original. ${accion}`;
   }
 }

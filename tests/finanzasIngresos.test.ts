@@ -230,3 +230,41 @@ test("rechaza rangos inválidos", () => {
   assert.match(validarRango("2026-12-31", "2026-12-01") ?? "", /posterior/);
   assert.match(validarRango("20/12/2026", "2026-12-31") ?? "", /válido/);
 });
+
+test("un cambio solo de fecha o descripcion crea nueva version trazable", async () => {
+  const estado = estadoInicial();
+  const adaptador = crearAdaptadorMock(estado);
+  await sincronizarIngresosPorRango(adaptador, opciones);
+
+  estado.liquidaciones[0]!.fecha = "2026-12-22";
+  estado.liquidaciones[0]!.descripcion = "Abono corregido";
+  const cambio = await sincronizarIngresosPorRango(adaptador, opciones);
+  assert.equal(cambio.reversiones, 1);
+  assert.equal(cambio.registros, 1);
+
+  const vigente = estado.registrados.find((ingreso) => ingreso.origenBase === baseOrigenId("escuelas", 11) && ingreso.fecha === "2026-12-22");
+  assert.ok(vigente);
+  assert.match(vigente.descripcion, /Abono corregido/);
+
+  const repeticion = await sincronizarIngresosPorRango(adaptador, opciones);
+  assert.equal(repeticion.registros, 0);
+  assert.equal(repeticion.reversiones, 0);
+});
+
+test("anulacion de libreria por evento revierte el asiento contabilizado", async () => {
+  const estado = estadoInicial();
+  const adaptador = crearAdaptadorMock(estado);
+  await sincronizarIngresoPorEvento(adaptador, { modulo: "libreria", id: 22, fechaReversion: "2026-12-21" });
+  const original = estado.asientos.find((asiento) => asiento.origenId.startsWith("libreria:venta:"));
+  assert.ok(original);
+
+  estado.ventas[0]!.estado = "anulada";
+  const anulacion = await sincronizarIngresoPorEvento(adaptador, { modulo: "libreria", id: 22, fechaReversion: "2026-12-21" });
+  assert.equal(anulacion.reversiones, 1);
+  assert.equal(anulacion.registros, 0);
+  assert.deepEqual(estado.reversiones.map((reversa) => reversa.asientoId), [original.id]);
+
+  const repeticion = await sincronizarIngresoPorEvento(adaptador, { modulo: "libreria", id: 22, fechaReversion: "2026-12-21" });
+  assert.equal(repeticion.reversiones, 0);
+  assert.equal(repeticion.registros, 0);
+});

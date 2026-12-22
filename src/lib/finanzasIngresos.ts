@@ -172,23 +172,29 @@ function firmaContenido(ingreso: IngresoContable): string {
     Math.round(ingreso.monto * 100),
     ingreso.descripcion,
   ]);
-  let hash = 0x811c9dc5;
+  // FNV-1a 64 bits (dos huellas de 32 bits) para reducir colisiones en origen_id versionado.
+  let hashA = 0x811c9dc5;
+  let hashB = 0x811c9dc5 ^ contenido.length;
   for (let index = 0; index < contenido.length; index += 1) {
-    hash ^= contenido.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
+    const codigo = contenido.charCodeAt(index);
+    hashA ^= codigo;
+    hashA = Math.imul(hashA, 0x01000193) >>> 0;
+    hashB ^= codigo + index;
+    hashB = Math.imul(hashB, 0x01000193) >>> 0;
   }
-  return hash.toString(16).padStart(8, '0');
+  return `${hashA.toString(16).padStart(8, '0')}${hashB.toString(16).padStart(8, '0')}`;
 }
 
 function versionDesdeOrigenId(origenId: string, base: string): { version: number; firma: string } | null {
   if (!origenId.startsWith(`${base}:v`)) return null;
-  const coincidencia = origenId.slice(base.length + 2).match(/^(\d+):([0-9a-f]{8})$/);
+  // Compatibilidad: versiones previas usaban firma FNV-1a de 8 hex; nuevas usan 16 hex.
+  const coincidencia = origenId.slice(base.length + 2).match(/^(\d+):([0-9a-f]{8}(?:[0-9a-f]{8})?)$/);
   if (!coincidencia) return null;
   return { version: Number(coincidencia[1]), firma: coincidencia[2] };
 }
 
 function baseDesdeOrigenId(origenId: string): string | null {
-  const coincidencia = origenId.match(/^(.+):v\d+:[0-9a-f]{8}$/);
+  const coincidencia = origenId.match(/^(.+):v\d+:[0-9a-f]{8}(?:[0-9a-f]{8})?$/);
   const base = coincidencia ? coincidencia[1] : origenId;
   return base.length > 0 ? base : null;
 }

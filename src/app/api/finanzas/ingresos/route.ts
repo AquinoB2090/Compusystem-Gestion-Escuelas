@@ -27,6 +27,9 @@ export async function POST(request: Request) {
 
   try {
     const adaptador = crearAdaptadorIngresosSupabase(supabase as unknown as ClienteSupabaseFinanzas);
+    // Criterio conservador M1: no retrofechar ni alterar el asiento original.
+    // La reversión se fecha hoy (Guatemala, periodo vigente). Si no hay periodo abierto para hoy,
+    // la RPC rechaza sin mutar nada y se devuelve mensaje operativo para abrir periodo vigente.
     const resultado = await sincronizarIngresosPorRango(adaptador, {
       desde,
       hasta,
@@ -35,6 +38,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ resultado });
   } catch (error) {
     const mensaje = error instanceof Error ? error.message : 'No se pudo sincronizar los ingresos.';
-    return NextResponse.json({ error: mensaje }, { status: 500 });
+    const cerrado = /periodo|cerrad/i.test(mensaje);
+    const detalle = cerrado
+      ? `${mensaje} Abra el periodo contable vigente antes de sincronizar/revertir y vuelva a ejecutar la sincronización.`
+      : mensaje;
+    return NextResponse.json({ error: detalle }, { status: 500 });
   }
 }
