@@ -23,6 +23,8 @@ export interface ConsultaSupabase extends PromiseLike<RespuestaSupabase<unknown[
   gte(columna: string, valor: unknown): ConsultaSupabase;
   lte(columna: string, valor: unknown): ConsultaSupabase;
   lt(columna: string, valor: unknown): ConsultaSupabase;
+  order(columna: string, opciones?: { ascending?: boolean }): ConsultaSupabase;
+  range(desde: number, hasta: number): ConsultaSupabase;
   maybeSingle(): PromiseLike<RespuestaSupabase<unknown>>;
   single(): PromiseLike<RespuestaSupabase<unknown>>;
 }
@@ -72,9 +74,24 @@ function lanzarSiError(respuesta: RespuestaSupabase<unknown>): void {
   if (respuesta.error) throw new Error(respuesta.error.message || 'Error de Supabase.');
 }
 
+const TAMANO_PAGINA_SUPABASE = 1000;
+
 function filas(respuesta: RespuestaSupabase<unknown>): Fila[] {
   lanzarSiError(respuesta);
   return Array.isArray(respuesta.data) ? respuesta.data as Fila[] : [];
+}
+
+async function listarTodasLasFilas(
+  construirConsulta: (desde: number, hasta: number) => ConsultaSupabase,
+  tamanoPagina = TAMANO_PAGINA_SUPABASE,
+): Promise<Fila[]> {
+  const resultado: Fila[] = [];
+  for (let desde = 0; ; desde += tamanoPagina) {
+    const respuesta = await construirConsulta(desde, desde + tamanoPagina - 1);
+    const pagina = filas(respuesta);
+    resultado.push(...pagina);
+    if (pagina.length < tamanoPagina) return resultado;
+  }
 }
 
 function filaUnica(respuesta: RespuestaSupabase<unknown>): Fila | null {
@@ -133,30 +150,44 @@ async function publicarAsiento(cliente: ClienteSupabaseFinanzas, asientoId: numb
 export function crearAdaptadorIngresosSupabase(cliente: ClienteSupabaseFinanzas): AdaptadorIngresos {
   return {
     async liquidaciones(desde, hasta) {
-      if (!esISODate(desde) || !esISODate(hasta)) throw new Error('Rango de liquidaciones no válido.');
-      const respuesta = await cliente.from('liquidaciones_clientes')
-        .select(COLUMNAS_LIQUIDACION)
-        .gte('fecha', desde)
-        .lte('fecha', hasta);
-      return filas(respuesta).map(liquidacionDe);
+      if (!esISODate(desde) || !esISODate(hasta)) throw new Error('Rango de liquidaciones no v?lido.');
+      const filasResultado = await listarTodasLasFilas((inicio, fin) =>
+        cliente.from('liquidaciones_clientes')
+          .select(COLUMNAS_LIQUIDACION)
+          .gte('fecha', desde)
+          .lte('fecha', hasta)
+          .order('id', { ascending: true })
+          .range(inicio, fin),
+      );
+      return filasResultado.map(liquidacionDe);
     },
 
     async ventas(desde, hasta) {
-      if (!esISODate(desde) || !esISODate(hasta)) throw new Error('Rango de ventas no válido.');
-      const respuesta = await cliente.from('libreria_ventas')
-        .select(COLUMNAS_VENTA)
-        .gte('creado_en', inicioGuatemala(desde))
-        .lt('creado_en', inicioGuatemala(diaSiguiente(hasta)));
-      return filas(respuesta).map(ventaDe);
+      if (!esISODate(desde) || !esISODate(hasta)) throw new Error('Rango de ventas no v?lido.');
+      const filasResultado = await listarTodasLasFilas((inicio, fin) =>
+        cliente.from('libreria_ventas')
+          .select(COLUMNAS_VENTA)
+          .gte('creado_en', inicioGuatemala(desde))
+          .lt('creado_en', inicioGuatemala(diaSiguiente(hasta)))
+          .order('creado_en', { ascending: true })
+          .order('id', { ascending: true })
+          .range(inicio, fin),
+      );
+      return filasResultado.map(ventaDe);
     },
 
     async salidas(desde, hasta) {
-      if (!esISODate(desde) || !esISODate(hasta)) throw new Error('Rango de salidas no válido.');
-      const respuesta = await cliente.from('instalaciones_salidas')
-        .select(COLUMNAS_SALIDA)
-        .gte('fecha_fin', inicioGuatemala(desde))
-        .lt('fecha_fin', inicioGuatemala(diaSiguiente(hasta)));
-      return filas(respuesta).map(salidaDe);
+      if (!esISODate(desde) || !esISODate(hasta)) throw new Error('Rango de salidas no v?lido.');
+      const filasResultado = await listarTodasLasFilas((inicio, fin) =>
+        cliente.from('instalaciones_salidas')
+          .select(COLUMNAS_SALIDA)
+          .gte('fecha_fin', inicioGuatemala(desde))
+          .lt('fecha_fin', inicioGuatemala(diaSiguiente(hasta)))
+          .order('fecha_fin', { ascending: true })
+          .order('id', { ascending: true })
+          .range(inicio, fin),
+      );
+      return filasResultado.map(salidaDe);
     },
 
     async liquidacionPorId(id) {
@@ -200,10 +231,14 @@ export function crearAdaptadorIngresosSupabase(cliente: ClienteSupabaseFinanzas)
     },
 
     async asientos(modulos) {
-      const respuesta = await cliente.from('finanzas_asientos')
-        .select(COLUMNAS_ASIENTO)
-        .in('origen_modulo', [...modulos]);
-      return filas(respuesta).map(asientoDe);
+      const filasResultado = await listarTodasLasFilas((inicio, fin) =>
+        cliente.from('finanzas_asientos')
+          .select(COLUMNAS_ASIENTO)
+          .in('origen_modulo', [...modulos])
+          .order('id', { ascending: true })
+          .range(inicio, fin),
+      );
+      return filasResultado.map(asientoDe);
     },
 
     async registrar(ingreso: IngresoParaRegistrar, cuentas) {
