@@ -49,6 +49,7 @@ export interface IngresoPorModulo {
 
 export interface ResumenFinanzas {
   ingresosPorModulo: IngresoPorModulo[];
+  costosPorModulo: IngresoPorModulo[];
   ingresosTotales: number;
   costos: number;
   gastos: number;
@@ -175,16 +176,22 @@ export function resumenDesdeMayor(
 ): ResumenFinanzas {
   const resultados = estadoResultadosDesdeMayor(filas);
   const montos = new Map<string, number>();
+  const costosMontos = new Map<string, number>();
   for (const fila of filas) {
-    if (fila.tipo !== 'ingreso') continue;
     const saldo = numero(fila.haber) - numero(fila.debe);
-    montos.set(fila.origen_modulo, centavos((montos.get(fila.origen_modulo) ?? 0) + saldo));
+    if (fila.tipo === 'ingreso') {
+      montos.set(fila.origen_modulo, centavos((montos.get(fila.origen_modulo) ?? 0) + saldo));
+    } else if (fila.tipo === 'costo') {
+      // Costos tienen saldo natural deudor; se reportan como monto positivo consumido.
+      costosMontos.set(fila.origen_modulo, centavos((costosMontos.get(fila.origen_modulo) ?? 0) + (-saldo)));
+    }
   }
   const porcentaje = Math.min(100, Math.max(0, Number(porcentajeAhorro) || 0));
   const utilidad = resultados.utilidadNeta;
   const ahorroSugerido = utilidad > 0 ? centavos(utilidad * porcentaje / 100) : 0;
   return {
     ingresosPorModulo: [...montos.entries()].map(([modulo, monto]) => ({ modulo, monto })),
+    costosPorModulo: [...costosMontos.entries()].map(([modulo, monto]) => ({ modulo, monto })),
     ingresosTotales: resultados.ingresos,
     costos: resultados.costos,
     gastos: resultados.gastos,

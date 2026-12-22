@@ -12,6 +12,8 @@ export const CUENTAS_INGRESO = {
   ingresos: '4.01',
 } as const;
 
+export const CUENTA_COSTO_VENTAS = '5.01';
+
 export interface LiquidacionFuente {
   id: number;
   fecha: string;
@@ -55,6 +57,21 @@ export interface IngresoContable {
   partidas: PartidaIngreso[];
 }
 
+export interface CostoContable {
+  origenModulo: 'instalacion';
+  origenBase: string;
+  fecha: string;
+  descripcion: string;
+  monto: number;
+  moneda: 'GTQ';
+  partidas: PartidaIngreso[];
+}
+
+export interface CostoParaRegistrar extends CostoContable {
+  origenId: string;
+  version: number;
+}
+
 export interface IngresoParaRegistrar extends IngresoContable {
   origenId: string;
   version: number;
@@ -76,6 +93,12 @@ export type AccionIngreso =
   | { tipo: 'revertir'; asientoId: number; fecha: string; motivo: string; origenBase: string }
   | { tipo: 'omitir'; origenBase: string; asientoId: number };
 
+export type AccionCosto =
+  | { tipo: 'registrar'; costo: CostoParaRegistrar }
+  | { tipo: 'publicar'; asientoId: number; origenBase: string }
+  | { tipo: 'revertir'; asientoId: number; fecha: string; motivo: string; origenBase: string }
+  | { tipo: 'omitir'; origenBase: string; asientoId: number };
+
 export interface AdaptadorIngresos {
   liquidaciones(desde: string, hasta: string): Promise<LiquidacionFuente[]>;
   ventas(desde: string, hasta: string): Promise<VentaFuente[]>;
@@ -86,6 +109,16 @@ export interface AdaptadorIngresos {
   cuentas(): Promise<Record<string, number>>;
   asientos(modulos: readonly FinanzasOrigen[]): Promise<AsientoIngreso[]>;
   registrar(ingreso: IngresoParaRegistrar, cuentas: Record<string, number>): Promise<number>;
+  publicar(asientoId: number): Promise<void>;
+  revertir(asientoId: number, fecha: string, motivo: string): Promise<number>;
+}
+
+export interface AdaptadorCostosInstalaciones {
+  salidas(desde: string, hasta: string): Promise<SalidaFuente[]>;
+  salidaPorId(id: number): Promise<SalidaFuente | null>;
+  cuentas(): Promise<Record<string, number>>;
+  asientos(modulos: readonly FinanzasOrigen[]): Promise<AsientoIngreso[]>;
+  registrar(costo: CostoParaRegistrar, cuentas: Record<string, number>): Promise<number>;
   publicar(asientoId: number): Promise<void>;
   revertir(asientoId: number, fecha: string, motivo: string): Promise<number>;
 }
@@ -165,7 +198,11 @@ export function baseOrigenId(modulo: ModuloIngreso, id: number): string {
   return `${prefijo}:${id}`;
 }
 
-function firmaContenido(ingreso: IngresoContable): string {
+export function baseOrigenCostoInstalacion(id: number): string {
+  return `instalacion:costo-salida:${id}`;
+}
+
+function firmaContenido(ingreso: Pick<IngresoContable, 'origenBase' | 'fecha' | 'monto' | 'descripcion'>): string {
   const contenido = JSON.stringify([
     ingreso.origenBase,
     ingreso.fecha,
@@ -203,6 +240,13 @@ function partidasCobro(monto: number, descripcion: string): PartidaIngreso[] {
   return [
     { cuentaCodigo: CUENTAS_INGRESO.caja, descripcion: 'Cobro recibido', debe: monto, haber: 0 },
     { cuentaCodigo: CUENTAS_INGRESO.ingresos, descripcion, debe: 0, haber: monto },
+  ];
+}
+
+function partidasCostoInstalacion(monto: number, descripcion: string): PartidaIngreso[] {
+  return [
+    { cuentaCodigo: CUENTA_COSTO_VENTAS, descripcion, debe: monto, haber: 0 },
+    { cuentaCodigo: CUENTAS_INGRESO.caja, descripcion: 'Pago de costo de instalaci?n', debe: 0, haber: monto },
   ];
 }
 
@@ -252,13 +296,34 @@ export function ingresoDesdeSalida(row: SalidaFuente): IngresoContable | null {
   return ingresoBase('instalacion', row.id, fecha, `Cobro de instalación ${numero}`, monto);
 }
 
-export function planificarIngresos(
-  deseados: readonly IngresoContable[],
+export function costoDesdeSalida(row: SalidaFuente): CostoContable | null {
+  if (!esEnteroPositivo(row.id) || texto(row.estado, 20).toLowerCase() !== 'finalizada') return null;
+  const fecha = fechaDesdeValor(row.fecha_fin);
+  const monto = montoPositivo(row.invertido);
+  if (!fecha || !monto) return null;
+  const numero = texto(row.numero, 40) || String(row.id);
+  const descripcion = `Costo de instalaci?n ${numero}`;
+  return {
+    origenModulo: 'instalacion',
+    origenBase: baseOrigenCostoInstalacion(row.id),
+    fecha,
+    descripcion,
+    monto,
+    moneda: 'GTQ',
+    partidas: partidasCostoInstalacion(monto, descripcion),
+  };
+}
+
+export type MovimientoPlanificable = { origenBase: string; fecha: string; monto: number; descripcion: string; origenModulo: FinanzasOrigen; moneda: 'GTQ'; partidas: PartidaIngreso[]; tratamientoIva?: 'no-separable' };
+
+function planificarMovimientos<T extends MovimientoPlanificable>(
+  deseados: readonly T[],
   asientos: readonly AsientoIngreso[],
   bases: readonly string[],
   fechaReversion: string,
-): AccionIngreso[] {
-  if (!esISODate(fechaReversion)) throw new Error('La fecha de reversión no es válida.');
+  construir: (deseado: T, origenId: string, version: number) => unknown,
+): Array<{ tipo: 'registrar'; movimiento: unknown } | { tipo: 'publicar'; asientoId: number; origenBase: string } | { tipo: 'revertir'; asientoId: number; fecha: string; motivo: string; origenBase: string } | { tipo: 'omitir'; origenBase: string; asientoId: number }> {
+  if (!esISODate(fechaReversion)) throw new Error('La fecha de reversi?n no es v?lida.');
   const revertidos = new Set<number>();
   for (const asiento of asientos) {
     if (asiento.reversaDeId !== null) revertidos.add(asiento.reversaDeId);
@@ -266,64 +331,53 @@ export function planificarIngresos(
       revertidos.add(Number(asiento.origenId.slice('reversa:'.length)));
     }
   }
-  const acciones: AccionIngreso[] = [];
-
+  const acciones: Array<{ tipo: 'registrar'; movimiento: unknown } | { tipo: 'publicar'; asientoId: number; origenBase: string } | { tipo: 'revertir'; asientoId: number; fecha: string; motivo: string; origenBase: string } | { tipo: 'omitir'; origenBase: string; asientoId: number }> = [];
   for (const base of bases) {
     const relevantes = asientos.filter((asiento) =>
       asiento.origenModulo !== 'manual'
       && (asiento.origenId === base || versionDesdeOrigenId(asiento.origenId, base) !== null),
     );
-    const activos = relevantes.filter((asiento) =>
-      asiento.estado === 'contabilizado' && !revertidos.has(asiento.id),
-    );
+    const activos = relevantes.filter((asiento) => asiento.estado === 'contabilizado' && !revertidos.has(asiento.id));
     const deseado = deseados.find((ingreso) => ingreso.origenBase === base);
-    const firma = deseado ? firmaContenido(deseado) : null;
-    const yaContabilizado = firma
-      ? activos.find((asiento) => versionDesdeOrigenId(asiento.origenId, base)?.firma === firma)
-      : undefined;
-    const borradorPendiente = firma
-      ? relevantes.find((asiento) =>
-        asiento.estado === 'borrador'
-        && versionDesdeOrigenId(asiento.origenId, base)?.firma === firma)
-      : undefined;
-
+    const firma = deseado ? firmaContenido(deseado as unknown as IngresoContable) : null;
+    const yaContabilizado = firma ? activos.find((asiento) => versionDesdeOrigenId(asiento.origenId, base)?.firma === firma) : undefined;
+    const borradorPendiente = firma ? relevantes.find((asiento) => asiento.estado === 'borrador' && versionDesdeOrigenId(asiento.origenId, base)?.firma === firma) : undefined;
     for (const asiento of activos) {
       if (asiento.id === yaContabilizado?.id) continue;
-      acciones.push({
-        tipo: 'revertir',
-        asientoId: asiento.id,
-        fecha: fechaReversion,
-        motivo: deseado
-          ? `El origen ${base} cambió; se revierte la versión anterior antes de registrar la nueva.`
-          : `El movimiento de origen ${base} dejó de aplicar; se revierte el ingreso contabilizado.`,
-        origenBase: base,
-      });
+      acciones.push({ tipo: 'revertir', asientoId: asiento.id, fecha: fechaReversion, motivo: deseado ? `El origen ${base} cambi?; se revierte la versi?n anterior antes de registrar la nueva.` : `El movimiento de origen ${base} dej? de aplicar; se revierte el ingreso contabilizado.`, origenBase: base });
     }
-
     if (!deseado) continue;
-    if (yaContabilizado) {
-      acciones.push({ tipo: 'omitir', origenBase: base, asientoId: yaContabilizado.id });
-      continue;
-    }
-    if (borradorPendiente) {
-      acciones.push({ tipo: 'publicar', asientoId: borradorPendiente.id, origenBase: base });
-      continue;
-    }
-
-    const versionMaxima = relevantes.reduce((maxima, asiento) =>
-      Math.max(maxima, versionDesdeOrigenId(asiento.origenId, base)?.version ?? 0), 0);
+    if (yaContabilizado) { acciones.push({ tipo: 'omitir', origenBase: base, asientoId: yaContabilizado.id }); continue; }
+    if (borradorPendiente) { acciones.push({ tipo: 'publicar', asientoId: borradorPendiente.id, origenBase: base }); continue; }
+    const versionMaxima = relevantes.reduce((maxima, asiento) => Math.max(maxima, versionDesdeOrigenId(asiento.origenId, base)?.version ?? 0), 0);
     const version = versionMaxima + 1;
-    acciones.push({
-      tipo: 'registrar',
-      ingreso: {
-        ...deseado,
-        origenId: `${base}:v${version}:${firmaContenido(deseado)}`,
-        version,
-      },
-    });
+    acciones.push({ tipo: 'registrar', movimiento: construir(deseado, `${base}:v${version}:${firmaContenido(deseado as unknown as IngresoContable)}`, version) });
   }
-
   return acciones;
+}
+
+export function planificarIngresos(
+  deseados: readonly IngresoContable[],
+  asientos: readonly AsientoIngreso[],
+  bases: readonly string[],
+  fechaReversion: string,
+): AccionIngreso[] {
+  return planificarMovimientos(deseados, asientos, bases, fechaReversion, (deseado, origenId, version) => ({ ...deseado, origenId, version })).map((accion) => {
+    if (accion.tipo === 'registrar') return { tipo: 'registrar', ingreso: accion.movimiento as IngresoParaRegistrar };
+    return accion;
+  }) as AccionIngreso[];
+}
+
+export function planificarCostos(
+  deseados: readonly CostoContable[],
+  asientos: readonly AsientoIngreso[],
+  bases: readonly string[],
+  fechaReversion: string,
+): AccionCosto[] {
+  return planificarMovimientos(deseados, asientos, bases, fechaReversion, (deseado, origenId, version) => ({ ...deseado, origenId, version })).map((accion) => {
+    if (accion.tipo === 'registrar') return { tipo: 'registrar', costo: accion.movimiento as CostoParaRegistrar };
+    return accion;
+  }) as AccionCosto[];
 }
 
 type FuentesPorRango = {
@@ -382,6 +436,42 @@ async function ejecutar(
   return { desde: null, hasta: null, registros, reversiones, omitidos, acciones: [...acciones] };
 }
 
+interface ResultadoCostos {
+  desde: string | null;
+  hasta: string | null;
+  registros: number;
+  reversiones: number;
+  omitidos: number;
+  acciones: AccionCosto[];
+}
+
+async function ejecutarCostos(
+  adaptador: AdaptadorCostosInstalaciones,
+  acciones: readonly AccionCosto[],
+): Promise<ResultadoCostos> {
+  let registros = 0;
+  let reversiones = 0;
+  let omitidos = 0;
+  let cuentas: Record<string, number> | null = null;
+  for (const accion of acciones) {
+    if (accion.tipo === 'revertir') {
+      await adaptador.revertir(accion.asientoId, accion.fecha, accion.motivo);
+      reversiones += 1;
+      continue;
+    }
+    if (accion.tipo === 'publicar') {
+      await adaptador.publicar(accion.asientoId);
+      registros += 1;
+      continue;
+    }
+    if (accion.tipo === 'omitir') { omitidos += 1; continue; }
+    cuentas ??= await adaptador.cuentas();
+    await adaptador.registrar(accion.costo, cuentas);
+    registros += 1;
+  }
+  return { desde: null, hasta: null, registros, reversiones, omitidos, acciones: [...acciones] };
+}
+
 export async function sincronizarIngresosPorRango(
   adaptador: AdaptadorIngresos,
   opciones: OpcionesSincronizacion,
@@ -415,9 +505,9 @@ export async function sincronizarIngresoPorEvento(
   opciones: OpcionesEvento,
 ): Promise<ResultadoIngresos> {
   if (!MODULOS_INGRESO.includes(opciones.modulo) || !esEnteroPositivo(opciones.id)) {
-    throw new Error('El evento de finanzas no es válido.');
+    throw new Error('El evento de finanzas no es v?lido.');
   }
-  if (!esISODate(opciones.fechaReversion)) throw new Error('La fecha de reversión no es válida.');
+  if (!esISODate(opciones.fechaReversion)) throw new Error('La fecha de reversi?n no es v?lida.');
 
   const [fila, asientos] = await Promise.all([
     opciones.modulo === 'escuelas'
@@ -434,4 +524,49 @@ export async function sincronizarIngresoPorEvento(
   });
   const acciones = planificarIngresos(deseados, asientos, bases, opciones.fechaReversion);
   return ejecutar(adaptador, acciones);
+}
+
+export async function sincronizarCostoInstalacionPorEvento(
+  adaptador: AdaptadorCostosInstalaciones,
+  opciones: { id: number; fechaReversion: string },
+): Promise<ResultadoCostos> {
+  if (!esEnteroPositivo(opciones.id)) throw new Error('El evento de finanzas no es v?lido.');
+  if (!esISODate(opciones.fechaReversion)) throw new Error('La fecha de reversi?n no es v?lida.');
+  const [fila, asientos] = await Promise.all([
+    adaptador.salidaPorId(opciones.id),
+    adaptador.asientos(['instalacion', 'manual']),
+  ]);
+  const base = baseOrigenCostoInstalacion(opciones.id);
+  const deseado = fila ? costoDesdeSalida(fila) : null;
+  const acciones = planificarCostos(deseado ? [deseado] : [], asientos, [base], opciones.fechaReversion);
+  return ejecutarCostos(adaptador, acciones);
+}
+
+export async function sincronizarCostosInstalacionesPorRango(
+  adaptador: AdaptadorCostosInstalaciones,
+  opciones: OpcionesSincronizacion,
+): Promise<ResultadoCostos> {
+  const errorRango = validarRango(opciones.desde, opciones.hasta);
+  if (errorRango) throw new Error(errorRango);
+  if (!esISODate(opciones.fechaReversion)) throw new Error('La fecha de reversi?n no es v?lida.');
+  const [salidas, asientos] = await Promise.all([
+    adaptador.salidas(opciones.desde, opciones.hasta),
+    adaptador.asientos(['instalacion', 'manual']),
+  ]);
+  const bases: string[] = [];
+  const deseados: CostoContable[] = [];
+  for (const fila of salidas) {
+    if (!esEnteroPositivo(fila.id)) continue;
+    const base = baseOrigenCostoInstalacion(fila.id);
+    bases.push(base);
+    const costo = costoDesdeSalida(fila);
+    if (costo) deseados.push(costo);
+  }
+  const basesAsiento = asientos
+    .filter((asiento) => asiento.origenModulo !== 'manual' && asiento.fecha >= opciones.desde && asiento.fecha <= opciones.hasta)
+    .map((asiento) => baseDesdeOrigenId(asiento.origenId))
+    .filter((base): base is string => base !== null && base.startsWith('instalacion:costo-salida:'));
+  const acciones = planificarCostos(deseados, asientos, [...new Set([...bases, ...basesAsiento])], opciones.fechaReversion);
+  const resultado = await ejecutarCostos(adaptador, acciones);
+  return { ...resultado, desde: opciones.desde, hasta: opciones.hasta };
 }
