@@ -9,10 +9,12 @@ import {
   quetzal,
   resumenDesdeMayor,
   resumirInstalaciones,
+  type FilaDistribucionGasto,
   type FilaMayorContable,
   type GastoFijoVencible,
 } from '@/lib/finanzasReportes';
 import DashboardMovimientos, { type FilaMovimientoDashboard } from './dashboard-movimientos';
+import DashboardGastosChart from './dashboard-gastos-chart';
 import DashboardSyncBanner from './dashboard-sync-banner';
 import PanelAhorro from './panel-ahorro';
 import { cargarPaginasFinanzas } from '@/lib/finanzasPaginacion';
@@ -22,6 +24,13 @@ export const dynamic = 'force-dynamic';
 const COLUMNAS_MAYOR = 'asiento_id,fecha,descripcion,origen_modulo,origen_id,partida_id,cuenta_codigo,cuenta_nombre,tipo,debe,haber';
 
 type Fila = Record<string, unknown>;
+type FilaReciboGasto = {
+  gasto_fijo_id: number;
+  periodo: string;
+  monto: number | string;
+  pagado_a: string | null;
+  finanzas_gastos_fijos: { descripcion: string } | Array<{ descripcion: string }> | null;
+};
 
 function diaSiguiente(fecha: string): string {
   const valor = new Date(`${fecha}T00:00:00.000Z`);
@@ -134,6 +143,7 @@ export default async function FinanzasResumenPage({ searchParams }: { searchPara
     configRes,
     apartadosRes,
     gastosFijosRes,
+    gastosFijosRegistrosRes,
     consumosRes,
     liquidacionesRes,
     ventasRes,
@@ -150,6 +160,9 @@ export default async function FinanzasResumenPage({ searchParams }: { searchPara
     supabase.from('finanzas_configuracion').select('porcentaje_ahorro,marco_contable,moneda').eq('id', true).maybeSingle(),
     supabase.from('finanzas_ahorros_apartados').select('id,fecha,monto,descripcion').order('fecha', { ascending: false }).limit(6),
     supabase.from('finanzas_gastos_fijos').select('id,descripcion,periodicidad,monto,dia_pago,activo,creado_en').eq('activo', true).order('creado_en').limit(50),
+    cargarPaginasFinanzas((offset, limite) => supabase.from('finanzas_gastos_fijos_registros')
+      .select('gasto_fijo_id,periodo,monto,pagado_a,finanzas_gastos_fijos(descripcion)')
+      .gte('fecha', desde).lte('fecha', hasta).order('fecha').order('id').range(offset, limite)),
     cargarPaginasFinanzas((offset, limite) => supabase.from('consumos')
       .select('id,fecha,catedratico,descripcion,monto,anulado').gte('fecha', desde).lte('fecha', hasta).order('id').range(offset, limite)),
     cargarPaginasFinanzas((offset, limite) => supabase.from('liquidaciones_clientes')
@@ -161,13 +174,13 @@ export default async function FinanzasResumenPage({ searchParams }: { searchPara
     cargarPaginasFinanzas((offset, limite) => supabase.from('finanzas_ingresos_manuales')
       .select('id,fecha,descripcion,monto,asiento_id').gte('fecha', desde).lte('fecha', hasta).order('id', { ascending: false }).range(offset, limite)),
     cargarPaginasFinanzas((offset, limite) => supabase.from('finanzas_costos')
-      .select('id,fecha,descripcion,monto,asiento_id').gte('fecha', desde).lte('fecha', hasta).order('id', { ascending: false }).range(offset, limite)),
+      .select('id,fecha,descripcion,pagado_a,monto,asiento_id').gte('fecha', desde).lte('fecha', hasta).order('id', { ascending: false }).range(offset, limite)),
     cargarPaginasFinanzas((offset, limite) => supabase.from('taller_ordenes')
       .select('id,numero,monto_cobrado,entregado_en').eq('estado', 'entregado').gte('entregado_en', inicio).lt('entregado_en', fin).order('id').range(offset, limite)),
   ]);
 
   const errorCritico = mayorRes.error || asientosRes.error || periodosRes.error || configRes.error;
-  const errorFuentes = consumosRes.error || liquidacionesRes.error || ventasRes.error || salidasTodasRes.error || otrosIngresosRes.error || costosManualesRes.error;
+  const errorFuentes = gastosFijosRegistrosRes.error || consumosRes.error || liquidacionesRes.error || ventasRes.error || salidasTodasRes.error || otrosIngresosRes.error || costosManualesRes.error;
 
   const filasMayor = mayorRes.data as unknown as FilaMayorContable[];
   const asientos = asientosRes.data as Array<{ id: number; fecha: string; origen_modulo: string; origen_id: string; estado: string; reversa_de_id: number | null }>;
@@ -232,6 +245,46 @@ export default async function FinanzasResumenPage({ searchParams }: { searchPara
   // Manuales
   const otrosIngresosTotal = sumar(otrosIngresosRes.data, 'monto');
   const costosManualesTotal = sumar(costosManualesRes.data, 'monto');
+
+  const recibosGasto = (gastosFijosRegistrosRes.data ?? []) as unknown as FilaReciboGasto[];
+  const origenesRecibos = new Set(recibosGasto.flatMap((fila) => [
+    `gasto-fijo-factura:${fila.gasto_fijo_id}:${fila.periodo}`,
+    `gasto-fijo:${fila.gasto_fijo_id}:${fila.periodo}`,
+  ]));
+  const filasGraficaGastos: FilaDistribucionGasto[] = [
+    ...recibosGasto.map((fila) => {
+      const relacion = Array.isArray(fila.finanzas_gastos_fijos) ? fila.finanzas_gastos_fijos[0] : fila.finanzas_gastos_fijos;
+      return {
+        categoria: relacion?.descripcion ?? 'Gastos fijos',
+        pagadoA: fila.pagado_a,
+        monto: numero(fila.monto),
+      };
+    }),
+    ...costosManualesRes.data.map((fila) => ({
+      categoria: 'Otros costos',
+      pagadoA: typeof fila.pagado_a === 'string' ? fila.pagado_a : null,
+      monto: numero(fila.monto as number | string | null | undefined),
+    })),
+    ...filasMayor
+      .filter((fila) => fila.tipo === 'gasto' && !origenesRecibos.has(fila.origen_id))
+      .map((fila) => ({
+        categoria: 'Otros gastos',
+        pagadoA: null,
+        monto: numero(fila.debe) - numero(fila.haber),
+      })),
+    ...filasMayor
+      .filter((fila) => fila.tipo === 'costo' && !['manual', 'instalacion'].includes(fila.origen_modulo))
+      .map((fila) => ({
+        categoria: 'Otros costos',
+        pagadoA: null,
+        monto: numero(fila.debe) - numero(fila.haber),
+      })),
+    ...salidasFinalizadasPeriodo.map((fila) => ({
+      categoria: 'Inversión · Instalaciones',
+      pagadoA: null,
+      monto: numero(fila.invertido as number | string | null | undefined),
+    })),
+  ];
 
   // Taller (SOLO nota informativa externa; no entra en totales ni contabilidad de Finanzas)
   const tallerPeriodoTotal = tallerEntregadasRes.error ? 0 : sumar(tallerEntregadasRes.data, 'monto_cobrado');
@@ -475,6 +528,8 @@ export default async function FinanzasResumenPage({ searchParams }: { searchPara
           </div>
         </article>
       </section>
+
+      <DashboardGastosChart filas={filasGraficaGastos} />
 
       <section className="fin-card fin-inst-panel" aria-label="Resumen de Instalaciones en Finanzas">
         <div className="fin-inst-top">

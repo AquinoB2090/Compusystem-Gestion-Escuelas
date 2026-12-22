@@ -124,6 +124,21 @@
 .fin-secondary-grid{display:grid;grid-template-columns:1.25fr 1fr;gap:14px;align-items:start}
 .fin-secondary-col{display:grid;gap:14px;min-width:0}
 .fin-dash-footer{display:grid;gap:8px}
+.fin-gastos-chart{display:grid;gap:14px}
+.fin-gastos-chart-body{display:grid;grid-template-columns:minmax(180px,.8fr) minmax(0,1.2fr);gap:24px;align-items:center}
+.fin-gastos-pie{width:min(100%,260px);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;justify-self:center}
+.fin-gastos-pie-total{width:58%;aspect-ratio:1;border-radius:50%;display:grid;align-content:center;justify-items:center;gap:4px;background:#fff;text-align:center;padding:10px;box-sizing:border-box}
+.fin-gastos-pie-total small{font-size:10px;color:var(--fin-muted)}
+.fin-gastos-pie-total strong{font-size:17px;color:var(--fin-ink)}
+.fin-gastos-leyenda{display:grid;gap:8px;list-style:none;padding:0;margin:0}
+.fin-gastos-leyenda li{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:4px 8px;align-items:center;font-size:12px}
+.fin-gastos-color{width:10px;height:10px;border-radius:50%;grid-row:span 3}
+.fin-gastos-leyenda-nombre{overflow-wrap:anywhere;color:var(--fin-ink)}
+.fin-gastos-leyenda strong{font-variant-numeric:tabular-nums;color:var(--fin-ink)}
+.fin-gastos-leyenda small{grid-column:2/4;color:var(--fin-muted);font-variant-numeric:tabular-nums}
+.fin-gastos-config{padding:14px 16px;border:1px solid var(--fin-line);border-radius:var(--fin-radius);background:var(--fin-surface);box-shadow:var(--fin-shadow)}
+.fin-gastos-config summary{cursor:pointer;color:var(--fin-ink);font-size:13px;font-weight:700}
+.fin-gastos-config[open]{display:grid;gap:12px}
 
 /* Clases compartidas por subpáginas (Contabilidad, Costos, Otros ingresos, Gastos) */
 .fin-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;flex-wrap:wrap}
@@ -191,6 +206,8 @@
   .fin-kpi-grid,.fin-modules-grid,.fin-grid{grid-template-columns:1fr}
   .fin-inst-metrics{grid-template-columns:1fr 1fr}
   .fin-card{padding:15px}
+  .fin-gastos-chart-body{grid-template-columns:1fr}
+  .fin-gastos-pie{width:min(100%,220px)}
   .fin-form,.fin-forma .fin-fila{grid-template-columns:1fr}
   .fin-controles{display:grid;grid-template-columns:1fr;width:100%}
   .fin-controles button,.fin-form>.fin-boton{width:100%;min-height:42px}

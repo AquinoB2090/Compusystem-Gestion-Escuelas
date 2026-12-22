@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { autorizarFinanzas, idFin, montoFin } from '@/lib/finanzasAcceso';
+import { autorizarFinanzas, idFin, montoFin, textoFin } from '@/lib/finanzasAcceso';
 import { esISODate } from '@/lib/finanzasIngresos';
 import { periodoGastoFijo } from '@/lib/finanzasGastosFijos';
 import { cargarPaginasFinanzas } from '@/lib/finanzasPaginacion';
@@ -14,10 +14,10 @@ export async function GET() {
   if ('error' in acceso) return acceso.error;
   const [recientes, pendientes] = await Promise.all([
     acceso.session.from('finanzas_gastos_fijos_registros')
-      .select('id,gasto_fijo_id,fecha,periodo,monto,asiento_id,estado,fecha_pago,asiento_pago_id,creado_en,finanzas_gastos_fijos(descripcion,periodicidad)')
+      .select('id,gasto_fijo_id,fecha,periodo,monto,asiento_id,estado,fecha_pago,asiento_pago_id,pagado_a,creado_en,finanzas_gastos_fijos(descripcion,periodicidad)')
       .order('fecha', { ascending: false }).order('id', { ascending: false }).limit(200),
     cargarPaginasFinanzas((desde, hasta) => acceso.session.from('finanzas_gastos_fijos_registros')
-      .select('id,gasto_fijo_id,fecha,periodo,monto,asiento_id,estado,fecha_pago,asiento_pago_id,creado_en,finanzas_gastos_fijos(descripcion,periodicidad)')
+      .select('id,gasto_fijo_id,fecha,periodo,monto,asiento_id,estado,fecha_pago,asiento_pago_id,pagado_a,creado_en,finanzas_gastos_fijos(descripcion,periodicidad)')
       .eq('estado', 'pendiente').order('fecha').order('id').range(desde, hasta)),
   ]);
   if (recientes.error || pendientes.error) {
@@ -39,6 +39,7 @@ export async function GET() {
       estado: fila.estado,
       fecha_pago: fila.fecha_pago,
       asiento_pago_id: fila.asiento_pago_id,
+      pagado_a: fila.pagado_a,
       creado_en: fila.creado_en,
       gasto_descripcion: String(gasto?.descripcion ?? ''),
       periodicidad: String(gasto?.periodicidad ?? ''),
@@ -56,6 +57,7 @@ export async function POST(request: Request) {
   const monto = montoFin(cuerpo?.monto);
   const estado = cuerpo?.estado === undefined ? 'pagado' : cuerpo.estado;
   const fechaPago = estado === 'pagado' ? (cuerpo?.fecha_pago || fecha) : null;
+  const pagadoA = textoFin(cuerpo?.pagado_a, 150) || null;
   if (
     gastoFijoId === null
     || !esISODate(fecha)
@@ -77,13 +79,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Solo se pueden registrar importes para gastos mensuales o diarios.' }, { status: 400 });
   }
 
-  const { data, error } = await acceso.session.rpc('finanzas_registrar_gasto_fijo_variable_estado', {
+  const { data, error } = await acceso.session.rpc('finanzas_registrar_gasto_fijo_variable_estado_con_beneficiario', {
     p_gasto_fijo_id: gastoFijoId,
     p_fecha: fecha,
     p_periodo: periodo,
     p_monto: monto,
     p_estado: estado,
     p_fecha_pago: fechaPago,
+    p_pagado_a: pagadoA,
   });
   if (error) {
     const duplicado = error.code === '23505';
