@@ -5,7 +5,6 @@ import {
   type FilaMayorContable, type GastoFijoVencible,
 } from '@/lib/finanzasReportes';
 import PanelAhorro from './panel-ahorro';
-import PanelSincronizacion from './panel-sincronizacion';
 
 const COLUMNAS_MAYOR = 'fecha,descripcion,origen_modulo,origen_id,cuenta_codigo,cuenta_nombre,tipo,debe,haber';
 
@@ -100,7 +99,6 @@ export default async function FinanzasResumenPage({ searchParams }: { searchPara
 
     <section className="fin-grid" aria-label="Herramientas del periodo">
       <PanelAhorro porcentaje={porcentaje} hoy={hoy} />
-      <PanelSincronizacion desde={desde} hasta={hasta} />
     </section>
 
     <section className="fin-grid" aria-label="Detalle del ahorro y vencimientos">
