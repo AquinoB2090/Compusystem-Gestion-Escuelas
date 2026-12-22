@@ -29,6 +29,6 @@ export default async function LibreriaLayout({ children }: Readonly<{ children: 
     </aside>
     <header className="installation-mobile-header"><a className="installation-brand-lockup" href="/libreria"><span className="installation-logo">C</span><span><b>Compusystem</b><small>LIBRERÍA ESCOLAR</small></span></a><form action="/auth/signout" method="post"><button className="installation-logout">Salir</button></form></header>
     <LibraryNavigationMenu mobile />
-    <main className="installation-main"><ModuleNavbar active="libreria" available={profile.rol === 'admin' ? ['escuela', 'instalaciones', 'taller', 'libreria', 'control', 'finanzas'] : ['instalaciones', 'taller', 'libreria']} /><div className="installation-main-inner">{children}</div></main>
+    <main className="installation-main"><ModuleNavbar active="libreria" available={profile.rol === 'admin' ? ['escuela', 'instalaciones', 'taller', 'libreria', 'control'] : ['instalaciones', 'taller', 'libreria']} /><div className="installation-main-inner">{children}</div></main>
   </div></LibreriaNavigationProvider>;
 }

@@ -25,7 +25,7 @@ Fase 3 construye el flujo navegable de Finanzas para perfiles `admin` activos so
 | `/api/finanzas/ahorros` | GET, POST | `admin` activo |
 | `/api/finanzas/ingresos` | POST | `admin` activo (Fase 2, sin cambios) |
 
-La barra de módulos agrega “Finanzas” solo en las listas disponibles para `admin` (Control, Instalaciones, Librería y Finanzas). No se editó el layout de Taller por la regla de no tocar ese módulo, así que desde Taller el selector no muestra Finanzas; el acceso directo a `/finanzas` sigue funcionando para administración. La navbar no es autorización: el middleware rechaza `/finanzas/**` y `/api/finanzas/**` para roles distintos de `admin` (403 para API, redirección para páginas), el layout de Finanzas revalida la sesión y cada endpoint valida perfil activo por su cuenta.
+La barra de módulos conserva los iconos originales de Escuela, Instalaciones, Taller, Librería y Control y agrega “Finanzas” con un icono propio; por alcance acordado, el ítem aparece solo en el navbar de Control y dentro del propio módulo Finanzas (las listas `available` de Instalaciones y Librería no lo incluyen). No se editó el layout de Taller por la regla de no tocar ese módulo, así que desde Taller el selector no muestra Finanzas; el acceso directo a `/finanzas` sigue funcionando para administración. La navbar no es autorización: el middleware rechaza `/finanzas/**` y `/api/finanzas/**` para roles distintos de `admin` (403 para API, redirección para páginas), el layout de Finanzas revalida la sesión y cada endpoint valida perfil activo por su cuenta.
 
 ## Decisiones de implementación
 
@@ -36,14 +36,14 @@ La barra de módulos agrega “Finanzas” solo en las listas disponibles para `
 - **Resumen.** Los ingresos por módulo, costos, gastos y utilidad neta se calculan solo desde asientos contabilizados (vista `finanzas_libro_mayor`) dentro del rango elegido, con rango por defecto del mes actual en Guatemala. El apartado de ahorro muestra el porcentaje configurable (valor inicial 20 %, tabla `finanzas_configuracion`), el monto sugerido sobre la utilidad neta positiva y el acumulado de apartados registrados.
 - **Ahorro sin asiento.** La reserva `3.02` sigue perteneciendo a capital y no se gasta. Registrar un apartado no mueve fondos ni crea contrapartida de capital porque falta la cuenta de resultado del ejercicio acordada por el contador; la UI lo declara pendiente.
 - **IVA.** No se separa y no se calcula tasa. Cada informe muestra el aviso de validación contable/fiscal pendiente, heredando `tratamientoIva: 'no-separable'` de Fase 2.
-- **Contabilidad.** Plan de cuentas, libro diario, libro mayor, balance de saldos, estado de resultados, balance general y periodos. Mayor y saldos provienen de las vistas de Fase 1 (solo lectura); resultados y balance se calculan en `src/lib/finanzasReportes.ts` con pruebas propias. La exportación genera PDF con jsPDF/autoTable ya usados por el proyecto y un CSV con BOM y separador `;` compatible con Excel, sin dependencias nuevas.
+- **Contabilidad.** Plan de cuentas, libro diario, libro mayor, balance de saldos, estado de resultados, balance general y periodos. Mayor y saldos provienen de las vistas de Fase 1 (solo lectura); resultados y balance se calculan en `src/lib/finanzasReportes.ts` con pruebas propias. La exportación genera PDF con jsPDF/autoTable ya usados por el proyecto y un libro `.xlsx` real construido en `src/lib/finanzasExcel.ts` (OOXML mínimo dentro de un ZIP almacenado con CRC32 propio, sin dependencias nuevas); el CSV provisional se retiró y el generador tiene pruebas de estructura y celdas.
 - **Vencimientos de gastos fijos.** `mensual`: día `dia_pago` del mes en curso o del siguiente, ajustado al último día del mes. `quincenal`: días `dia_pago` y `dia_pago + 15` del mes, con el siguiente que aplique. `semanal`: `dia_pago` mapea 1=lunes a 7=domingo y se calcula la próxima fecha. `anual`: mes de `creado_en` con el día indicado, este año o el siguiente.
 - **Gastos esperados.** El presupuesto es el monto registrado; el real se deduce de las partidas de la cuenta de gasto del asiento pagado, así no se agregan columnas ni migraciones. El pago acepta un monto real distinto y la tabla muestra presupuesto, real y diferencia con totales.
 - **Formatos.** Montos en GTQ con `Intl` `es-GT`, dos decimales y prefijo `Q`; fechas ISO y etiquetas en español, igual que el resto del sistema.
 
 ## Verificación ejecutada
 
-- `npm run test:finanzas`: 30 pruebas, 30 aprobadas, 0 fallidas (incluye `tests/finanzasReportes.test.ts`).
+- `npm run test:finanzas`: 34 pruebas, 34 aprobadas, 0 fallidas (incluye `tests/finanzasReportes.test.ts` y `tests/finanzasExcel.test.ts`).
 - `npm run test:clientes`: 10 aprobadas, 0 fallidas.
 - `npm run test:libreria`: 13 aprobadas, 0 fallidas.
 - `npm run lint`: exitoso; solo advertencias preexistentes de archivos ajenos a Finanzas.

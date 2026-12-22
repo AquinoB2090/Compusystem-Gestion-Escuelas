@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { construirXlsx } from '@/lib/finanzasExcel';
 import { MENSAJE_IVA_PENDIENTE, numero, quetzal } from '@/lib/finanzasReportes';
 
 type CuentaFila = { id: number; codigo: string; nombre: string; tipo: string; permite_movimientos: boolean; activa: boolean };
@@ -170,12 +171,12 @@ export default function ContabilidadManager({
   function exportarExcel() {
     const tabla = tablaExportable();
     if (!tabla) return;
-    const contenido = [tabla.encabezados, ...tabla.filas]
-      .map((fila) => fila.map((celda) => `"${String(celda).replace(/"/g, '""')}"`).join(';'))
-      .join('\r\n');
+    const archivo = construirXlsx({ nombre: 'Informe', encabezados: tabla.encabezados, filas: tabla.filas });
+    const contenido = new ArrayBuffer(archivo.length);
+    new Uint8Array(contenido).set(archivo);
     const enlace = document.createElement('a');
-    enlace.href = URL.createObjectURL(new Blob([`\uFEFF${contenido}`], { type: 'text/csv;charset=utf-8' }));
-    enlace.download = `finanzas-${vista}.csv`;
+    enlace.href = URL.createObjectURL(new Blob([contenido], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    enlace.download = `finanzas-${vista}.xlsx`;
     enlace.click();
     URL.revokeObjectURL(enlace.href);
   }
@@ -278,7 +279,7 @@ export default function ContabilidadManager({
 
     <div className="fin-controles">
       <button className="fin-boton" type="button" onClick={() => void exportarPdf()}>Exportar PDF</button>
-      <button className="fin-boton-secundario" type="button" onClick={exportarExcel}>Exportar Excel (CSV)</button>
+      <button className="fin-boton-secundario" type="button" onClick={exportarExcel}>Exportar Excel (.xlsx)</button>
     </div>
     <p className="fin-aviso fin-nota">{MENSAJE_IVA_PENDIENTE}</p>
     <p className="fin-nota-pie">El libro mayor y el balance de saldos provienen de vistas de solo lectura sobre asientos contabilizados. Ningún informe escribe en el libro; las correcciones se hacen con reversión.</p>
