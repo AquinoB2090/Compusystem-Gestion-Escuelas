@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { sincronizarIngresosPorRango, validarRango } from '@/lib/finanzasIngresos';
+import { fechaActualGuatemala, sincronizarIngresosPorRango, validarRango } from '@/lib/finanzasIngresos';
 import { crearAdaptadorIngresosSupabase, type ClienteSupabaseFinanzas } from '@/lib/finanzasIngresosSupabase';
 
 // Sincronización manual por rango. Sin interfaz de Fase 3 y sin SQL externo a las RPC de Fase 1.
@@ -27,16 +27,21 @@ export async function POST(request: Request) {
 
   try {
     const adaptador = crearAdaptadorIngresosSupabase(supabase as unknown as ClienteSupabaseFinanzas);
-    // La reversión se fecha en `hasta` para mantenerse dentro del rango/periodo sincronizado.
-    // Si el periodo de `hasta` está cerrado, la RPC rechaza la operación y no se modifica nada.
+    // Criterio conservador M1: no retrofechar ni alterar el asiento original.
+    // La reversión se fecha hoy (Guatemala, periodo vigente). Si no hay periodo abierto para hoy,
+    // la RPC rechaza sin mutar nada y se devuelve mensaje operativo para abrir periodo vigente.
     const resultado = await sincronizarIngresosPorRango(adaptador, {
       desde,
       hasta,
-      fechaReversion: hasta,
+      fechaReversion: fechaActualGuatemala(),
     });
     return NextResponse.json({ resultado });
   } catch (error) {
     const mensaje = error instanceof Error ? error.message : 'No se pudo sincronizar los ingresos.';
-    return NextResponse.json({ error: mensaje }, { status: 500 });
+    const cerrado = /periodo|cerrad/i.test(mensaje);
+    const detalle = cerrado
+      ? `${mensaje} Abra el periodo contable vigente antes de sincronizar/revertir y vuelva a ejecutar la sincronización.`
+      : mensaje;
+    return NextResponse.json({ error: detalle }, { status: 500 });
   }
 }

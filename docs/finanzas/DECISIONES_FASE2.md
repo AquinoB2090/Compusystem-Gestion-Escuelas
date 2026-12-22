@@ -45,9 +45,10 @@ No se separa IVA. Ninguna de las tres fuentes de cobro expone base imponible, po
 ## Reversiones y periodos (M1)
 
 - `finanzas_revertir_asiento` exige periodo abierto en la fecha de reversión. La reversión no modifica el asiento original: crea una contrapartida en borrador y la publica dentro de la misma transacción de la RPC.
-- **Sincronización manual por rango** (`POST /api/finanzas/ingresos`): la fecha de reversión usada es `hasta` del rango. Así la reversión queda dentro del rango/periodo que el administrador está regularizando. Si el periodo de `hasta` está cerrado, la RPC rechaza la operación y no se modifica nada; el endpoint responde error para que administración abra el periodo correspondiente o elija un rango válido.
-- **Evento automático**: la fecha de reversión es la fecha actual de Guatemala. Si el periodo actual está cerrado, la RPC rechaza la reversión/registro; la operación operativa original **no se bloquea** y la UI/API devuelve un aviso de regularización pendiente para que un administrador ejecute la sincronización manual cuando el periodo esté habilitado.
-- No se fuerza fecha alternativa ni se crea asiento en periodo cerrado.
+- Criterio conservador adoptado: **no se retrofecha** a un periodo cerrado ni se altera el asiento original.
+- **Sincronización manual por rango** (`POST /api/finanzas/ingresos`) y **evento automático** usan como fecha de reversión la **fecha actual de Guatemala** (periodo vigente). Si no existe periodo abierto para hoy, la RPC rechaza la operación y no se modifica nada.
+- En sincronización manual, el endpoint responde error operativo claro indicando que debe abrirse el periodo contable vigente antes de sincronizar/revertir y volver a ejecutar. En evento automático, la operación operativa original **no se bloquea** y la UI/API devuelve aviso de regularización pendiente con la misma indicación.
+- Requisito previo: abrir el periodo contable vigente antes de sincronizar/revertir. La regularización queda disponible por sincronización manual admin cuando el periodo vigente esté abierto.
 
 ## Disparadores implementados
 
