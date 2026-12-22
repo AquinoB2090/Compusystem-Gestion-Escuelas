@@ -31,6 +31,14 @@ function crearConsulta(respuesta: Respuesta) {
       llamadas.lt = [columna, valor];
       return consulta;
     },
+    order(columna: string, opciones?: { ascending?: boolean }) {
+      llamadas.order = [...(llamadas.order ?? []), { columna, ascendente: opciones?.ascending ?? true }];
+      return consulta;
+    },
+    range(desde: number, hasta: number) {
+      llamadas.range = [desde, hasta];
+      return consulta;
+    },
     maybeSingle: async () => respuesta,
     single: async () => respuesta,
     then: (resolve: (value: Respuesta) => unknown, reject: (reason: unknown) => unknown) =>
@@ -95,6 +103,117 @@ test("ventas mantiene ventana semiabierta por creado_en en horario Guatemala", a
 
   assert.deepEqual(consultas.libreria_ventas.llamadas.gte, ["creado_en", "2026-12-01T00:00:00-06:00"]);
   assert.deepEqual(consultas.libreria_ventas.llamadas.lt, ["creado_en", "2026-12-22T00:00:00-06:00"]);
+});
+
+
+test("liquidaciones pagina m?s de 1000 filas y conserva el rango completo", async () => {
+  const rangos: Array<[number, number]> = [];
+  const cliente = {
+    from(tabla: string) {
+      assert.equal(tabla, "liquidaciones_clientes");
+      const llamadas: Record<string, unknown[]> = {};
+      const consulta: any = {
+        select(columnas: string) { llamadas.select = [columnas]; return consulta; },
+        gte(columna: string, valor: unknown) { llamadas.gte = [columna, valor]; return consulta; },
+        lte(columna: string, valor: unknown) { llamadas.lte = [columna, valor]; return consulta; },
+        order(columna: string, opciones?: { ascending?: boolean }) {
+          llamadas.order = [...(llamadas.order ?? []), { columna, ascendente: opciones?.ascending ?? true }];
+          return consulta;
+        },
+        range(desde: number, hasta: number) {
+          llamadas.range = [desde, hasta];
+          rangos.push([desde, hasta]);
+          return consulta;
+        },
+        then: (resolve: (value: Respuesta) => unknown, reject: (reason: unknown) => unknown) => {
+          const [desde] = (llamadas.range as [number, number]) ?? [0, 999];
+          const total = 1005;
+          const fin = Math.min(desde + 1000, total);
+          const data = Array.from({ length: Math.max(0, fin - desde) }, (_, indice) => {
+            const id = desde + indice + 1;
+            return { id, fecha: "2026-12-15", monto: id === 1005 ? 25.5 : 1, descripcion: `Liq ${id}` };
+          });
+          return Promise.resolve({ data, error: null }).then(resolve, reject);
+        },
+        llamadas,
+      };
+      (cliente as any).ultimaConsulta = consulta;
+      return consulta;
+    },
+    async rpc() { return { data: null, error: null }; },
+  };
+
+  const adaptador = crearAdaptadorIngresosSupabase(cliente as any);
+  const filas = await adaptador.liquidaciones("2026-12-01", "2026-12-31");
+
+  assert.equal(filas.length, 1005);
+  assert.equal(filas[0]?.id, 1);
+  assert.equal(filas[1004]?.id, 1005);
+  assert.equal(filas[1004]?.monto, 25.5);
+  const total = filas.reduce((suma, fila) => suma + Number(fila.monto), 0);
+  assert.equal(total, 1029.5);
+  assert.deepEqual(rangos, [[0, 999], [1000, 1999]]);
+  const llamadas = (cliente as any).ultimaConsulta.llamadas;
+  assert.deepEqual(llamadas.gte, ["fecha", "2026-12-01"]);
+  assert.deepEqual(llamadas.lte, ["fecha", "2026-12-31"]);
+  assert.deepEqual(llamadas.order, [{ columna: "id", ascendente: true }]);
+});
+
+test("ventas y salidas paginan m?s de 1000 filas sin perder el l?mite superior del rango", async () => {
+  const rangosPorTabla: Record<string, Array<[number, number]>> = { libreria_ventas: [], instalaciones_salidas: [] };
+  const cliente = {
+    from(tabla: string) {
+      const llamadas: Record<string, unknown[]> = {};
+      const consulta: any = {
+        select(columnas: string) { llamadas.select = [columnas]; return consulta; },
+        gte(columna: string, valor: unknown) { llamadas.gte = [columna, valor]; return consulta; },
+        lt(columna: string, valor: unknown) { llamadas.lt = [columna, valor]; return consulta; },
+        order(columna: string, opciones?: { ascending?: boolean }) {
+          llamadas.order = [...(llamadas.order ?? []), { columna, ascendente: opciones?.ascending ?? true }];
+          return consulta;
+        },
+        range(desde: number, hasta: number) {
+          llamadas.range = [desde, hasta];
+          rangosPorTabla[tabla].push([desde, hasta]);
+          return consulta;
+        },
+        then: (resolve: (value: Respuesta) => unknown, reject: (reason: unknown) => unknown) => {
+          const [desde] = (llamadas.range as [number, number]) ?? [0, 999];
+          const total = 1201;
+          const fin = Math.min(desde + 1000, total);
+          const data = Array.from({ length: Math.max(0, fin - desde) }, (_, indice) => {
+            const id = desde + indice + 1;
+            if (tabla === "libreria_ventas") {
+              return { id, numero: `V-${id}`, total: 1, estado: "activa", creado_en: "2026-12-20T10:00:00-06:00" };
+            }
+            return { id, numero: `OT-${id}`, fecha_fin: "2026-12-20T18:00:00-06:00", estado: "finalizada", cobrado: 2, invertido: 0, ganancia: 2 };
+          });
+          return Promise.resolve({ data, error: null }).then(resolve, reject);
+        },
+        llamadas,
+      };
+      (cliente as any)[tabla] = consulta;
+      return consulta;
+    },
+    async rpc() { return { data: null, error: null }; },
+  };
+
+  const adaptador = crearAdaptadorIngresosSupabase(cliente as any);
+  const ventas = await adaptador.ventas("2026-12-01", "2026-12-31");
+  const salidas = await adaptador.salidas("2026-12-01", "2026-12-31");
+
+  assert.equal(ventas.length, 1201);
+  assert.equal(salidas.length, 1201);
+  assert.deepEqual(rangosPorTabla.libreria_ventas, [[0, 999], [1000, 1999]]);
+  assert.deepEqual(rangosPorTabla.instalaciones_salidas, [[0, 999], [1000, 1999]]);
+  assert.deepEqual((cliente as any).libreria_ventas.llamadas.gte, ["creado_en", "2026-12-01T00:00:00-06:00"]);
+  assert.deepEqual((cliente as any).libreria_ventas.llamadas.lt, ["creado_en", "2027-01-01T00:00:00-06:00"]);
+  assert.deepEqual((cliente as any).instalaciones_salidas.llamadas.gte, ["fecha_fin", "2026-12-01T00:00:00-06:00"]);
+  assert.deepEqual((cliente as any).instalaciones_salidas.llamadas.lt, ["fecha_fin", "2027-01-01T00:00:00-06:00"]);
+  assert.deepEqual((cliente as any).libreria_ventas.llamadas.order, [
+    { columna: "creado_en", ascendente: true },
+    { columna: "id", ascendente: true },
+  ]);
 });
 
 test("registrar trata 23505 como idempotente y reutiliza el asiento existente", async () => {

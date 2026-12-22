@@ -48,10 +48,10 @@
 .workshop-app .installation-main { min-height: 100vh; margin-left: 250px; padding: var(--install-top) var(--install-gutter) 56px }
 .workshop-app .installation-main-inner { width: min(1280px, 100%); margin: 0 auto }
 .workshop-app .installation-mobile-header { display: none }
-.workshop-app .module-navbar { position: sticky; top: 0; z-index: 15; display: flex; min-height: 52px; align-items: center; justify-content: space-between; gap: 16px; margin: 0 calc(-1 * var(--install-gutter)) 28px; padding: 0 var(--install-gutter); border-bottom: 1px solid var(--nav-line); background: var(--nav-bg); color: var(--nav-ink) }
+.workshop-app .module-navbar { position: sticky; top: 0; z-index: 15; display: flex; flex-wrap: wrap; row-gap: 6px; min-height: 52px; align-items: center; justify-content: space-between; gap: 16px; margin: 0 calc(-1 * var(--install-gutter)) 28px; padding: 0 var(--install-gutter); border-bottom: 1px solid var(--nav-line); background: var(--nav-bg); color: var(--nav-ink) }
 .workshop-app .module-navbar-caption { color: var(--nav-muted); font-size: 9px; font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase; white-space: nowrap }
-.workshop-app .module-navbar-options { display: flex; flex-wrap: wrap; gap: 6px }
-.workshop-app .module-navbar-link { display: inline-flex; min-height: 34px; align-items: center; gap: 7px; padding: 0 12px; border: 1px solid transparent; border-radius: 8px; color: var(--nav-muted); font-size: 11px; font-weight: 700; text-decoration: none }
+.workshop-app .module-navbar-options { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; flex: 1 1 auto; justify-content: flex-end }
+.workshop-app .module-navbar-link { display: inline-flex; min-height: 34px; align-items: center; gap: 7px; padding: 0 12px; border: 1px solid transparent; border-radius: 8px; color: var(--nav-muted); font-size: 11px; font-weight: 700; text-decoration: none; white-space: nowrap }
 .workshop-app .module-navbar-link:hover { background: var(--nav-hover); color: var(--nav-ink) }
 .workshop-app .module-navbar-icon { display: grid; width: 19px; height: 19px; place-items: center; border-radius: 6px; background: #ffffff1f; color: var(--nav-muted); font-size: 10px; font-weight: 800 }
 .workshop-app .module-navbar-link.active { background: var(--install-accent); color: white }
@@ -151,6 +151,7 @@
   .workshop-app .installation-main { min-height: calc(100vh - 64px); margin-left: 0; padding-bottom: 44px }
   .workshop-app .module-navbar { min-height: 46px; margin-bottom: 22px }
   .workshop-app .module-navbar-caption { display: none }
+  .workshop-app .module-navbar-options { flex-basis: 100%; justify-content: flex-start }
   .workshop-app .installation-page-heading { align-items: flex-start; flex-direction: column; gap: 16px }
   .workshop-app .installation-page-heading h1 { font-size: 26px }
   .workshop-app .workshop-page { gap: 20px }
