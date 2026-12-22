@@ -41,6 +41,13 @@ test("la reserva de ahorro pertenece a capital y no a gastos", () => {
   assert.doesNotMatch(migration, /Ahorro apartado','gasto'/);
 });
 
+test("la migración de fondos agrega clasificación preservando apartados existentes", () => {
+  const migration = readFileSync("supabase/migrations/20261222180000_finanzas_fondos_obligatorios.sql", "utf8");
+  assert.match(migration, /add column tipo_fondo text not null default 'ahorro'/);
+  assert.match(migration, /check \(tipo_fondo in \('ahorro', 'inversion'\)\)/);
+  assert.doesNotMatch(migration, /update public\.finanzas_ahorros_apartados/i);
+});
+
 test("el trigger de Finanzas separa los registros de asientos y partidas", () => {
   const migration = readFileSync("supabase/migrations/20261222130000_finanzas_triggers_seguras.sql", "utf8");
   assert.match(migration, /if tg_table_name='finanzas_asientos' then\s+if tg_op<>'INSERT' then\s+if old\.estado='contabilizado'/);
