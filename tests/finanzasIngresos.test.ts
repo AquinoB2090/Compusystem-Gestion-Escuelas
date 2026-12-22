@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   MODULOS_INGRESO,
+  baseOrigenConsumoClienteId,
   baseOrigenCostoInstalacion,
   baseOrigenId,
   costoDesdeSalida,
+  ingresoDesdeConsumoCliente,
   planificarCostos,
   sincronizarCostoInstalacionPorEvento,
   sincronizarCostosInstalacionesPorRango,
@@ -15,6 +17,7 @@ import {
   type AdaptadorIngresos,
   type AsientoIngreso,
   type CostoParaRegistrar,
+  type ConsumoClienteFuente,
   type IngresoParaRegistrar,
   type LiquidacionFuente,
   type SalidaFuente,
@@ -22,6 +25,7 @@ import {
 } from "../src/lib/finanzasIngresos";
 
 interface EstadoMock {
+  consumosClientes: ConsumoClienteFuente[];
   liquidaciones: LiquidacionFuente[];
   ventas: VentaFuente[];
   salidas: SalidaFuente[];
@@ -33,6 +37,7 @@ interface EstadoMock {
 
 function estadoInicial(): EstadoMock {
   return {
+    consumosClientes: [],
     liquidaciones: [{ id: 11, fecha: "2026-12-20", monto: 150.5, descripcion: "Abono de colegiado" }],
     ventas: [{ id: 22, numero: "V-22", total: 80, estado: "activa", creado_en: "2026-12-20T10:00:00-06:00" }],
     salidas: [{
@@ -55,13 +60,15 @@ function crearAdaptadorMock(estado: EstadoMock): AdaptadorIngresos {
   const siguienteId = () => estado.asientos.reduce((maximo, asiento) => Math.max(maximo, asiento.id), 0) + 1;
 
   return {
+    async consumosClientes() { return [...estado.consumosClientes]; },
     async liquidaciones() { return [...estado.liquidaciones]; },
     async ventas() { return [...estado.ventas]; },
     async salidas() { return [...estado.salidas]; },
+    async consumoClientePorId(id) { return estado.consumosClientes.find((fila) => fila.id === id) ?? null; },
     async liquidacionPorId(id) { return estado.liquidaciones.find((fila) => fila.id === id) ?? null; },
     async ventaPorId(id) { return estado.ventas.find((fila) => fila.id === id) ?? null; },
     async salidaPorId(id) { return estado.salidas.find((fila) => fila.id === id) ?? null; },
-    async cuentas() { return { "1.01": 101, "4.01": 401, "5.01": 501 }; },
+    async cuentas() { return { "1.01": 101, "1.02": 102, "4.01": 401, "5.01": 501 }; },
     async asientos() { return [...estado.asientos]; },
 
     async registrar(ingreso) {
@@ -127,7 +134,12 @@ test("sincroniza los tres módulos una sola vez y es idempotente", async () => {
   for (const ingreso of estado.registrados) {
     assert.equal(ingreso.moneda, "GTQ");
     assert.equal(ingreso.tratamientoIva, "no-separable");
-    assert.deepEqual(ingreso.partidas.map((partida) => partida.cuentaCodigo), ["1.01", "4.01"]);
+    assert.deepEqual(
+      ingreso.partidas.map((partida) => partida.cuentaCodigo),
+      ingreso.origenBase.startsWith("escuelas:liquidacion:")
+        ? ["1.01", "1.02"]
+        : ["1.01", "4.01"],
+    );
     const debe = ingreso.partidas.reduce((total, partida) => total + partida.debe, 0);
     const haber = ingreso.partidas.reduce((total, partida) => total + partida.haber, 0);
     assert.equal(debe, ingreso.monto);
@@ -140,6 +152,90 @@ test("sincroniza los tres módulos una sola vez y es idempotente", async () => {
   assert.equal(segundo.omitidos, 3);
   assert.equal(estado.registrados.length, 3);
   assert.equal(estado.asientos.filter((asiento) => asiento.origenModulo !== "manual").length, 3);
+});
+
+test("consumos de clientes reconocen ingreso y cuenta por cobrar usando la conversión vigente", async () => {
+  const consumo = { id: 91, cliente_id: 8, fecha: "2026-12-20", descripcion: "Fotocopias", cantidad: 10, unidad: "fotocopias" as const };
+  const ingreso = ingresoDesdeConsumoCliente(consumo);
+  assert.ok(ingreso);
+  assert.equal(ingreso.monto, 2.5);
+  assert.equal(ingreso.origenBase, baseOrigenConsumoClienteId(91));
+  assert.deepEqual(ingreso.partidas.map((partida) => [partida.cuentaCodigo, partida.debe, partida.haber]), [
+    ["1.02", 2.5, 0],
+    ["4.01", 0, 2.5],
+  ]);
+
+  const estado = estadoInicial();
+  estado.consumosClientes = [consumo];
+  const primero = await sincronizarIngresosPorRango(crearAdaptadorMock(estado), opciones);
+  assert.equal(primero.registros, 4);
+  assert.ok(estado.registrados.some((movimiento) => movimiento.origenBase === baseOrigenConsumoClienteId(91)));
+  const segundo = await sincronizarIngresosPorRango(crearAdaptadorMock(estado), opciones);
+  assert.equal(segundo.registros, 0);
+  assert.equal(segundo.omitidos, 4);
+});
+
+test("al eliminar un consumo revierte su asiento de cuentas por cobrar", async () => {
+  const estado = estadoInicial();
+  estado.consumosClientes = [{
+    id: 92,
+    cliente_id: 8,
+    fecha: "2026-12-20",
+    descripcion: "Consumo",
+    cantidad: 20,
+    unidad: "quetzales",
+  }];
+  const adaptador = crearAdaptadorMock(estado);
+  await sincronizarIngresosPorRango(adaptador, opciones);
+  const asiento = estado.asientos.find((fila) => fila.origenId.startsWith("escuelas:consumo:92:"));
+  assert.ok(asiento);
+
+  estado.consumosClientes = [];
+  const resultado = await sincronizarIngresoPorEvento(adaptador, {
+    modulo: "escuelas",
+    id: 92,
+    tipoEscuela: "consumo",
+    fechaReversion: "2026-12-21",
+  });
+  assert.equal(resultado.reversiones, 1);
+  assert.ok(estado.reversiones.some((reversa) => reversa.asientoId === asiento.id));
+});
+
+test("liquidaciones históricas con cuenta de ingresos se reversan y reclasifican a cuentas por cobrar", async () => {
+  const estado = estadoInicial();
+  const liquidacion = estado.liquidaciones[0]!;
+  const descripcion = `Cobro de liquidación ${liquidacion.id}: ${liquidacion.descripcion}`;
+  const contenido = JSON.stringify([
+    baseOrigenId("escuelas", liquidacion.id),
+    liquidacion.fecha,
+    Math.round(Number(liquidacion.monto) * 100),
+    descripcion,
+  ]);
+  let hashA = 0x811c9dc5;
+  let hashB = 0x811c9dc5 ^ contenido.length;
+  for (let index = 0; index < contenido.length; index += 1) {
+    const codigo = contenido.charCodeAt(index);
+    hashA = Math.imul(hashA ^ codigo, 0x01000193) >>> 0;
+    hashB = Math.imul(hashB ^ (codigo + index), 0x01000193) >>> 0;
+  }
+  estado.asientos.push({
+    id: 70,
+    fecha: liquidacion.fecha,
+    descripcion,
+    origenModulo: "escuelas",
+    origenId: `${baseOrigenId("escuelas", liquidacion.id)}:v1:${hashA.toString(16).padStart(8, "0")}${hashB.toString(16).padStart(8, "0")}`,
+    estado: "contabilizado",
+    reversaDeId: null,
+  });
+
+  const resultado = await sincronizarIngresosPorRango(crearAdaptadorMock(estado), opciones);
+  assert.equal(resultado.reversiones, 1);
+  assert.equal(resultado.registros, 3);
+  assert.ok(estado.reversiones.some((reversa) => reversa.asientoId === 70));
+  assert.ok(estado.registrados.some((movimiento) =>
+    movimiento.origenBase === baseOrigenId("escuelas", liquidacion.id)
+    && movimiento.partidas[1]?.cuentaCodigo === "1.02",
+  ));
 });
 
 test("Taller queda fuera de los módulos de ingreso", () => {

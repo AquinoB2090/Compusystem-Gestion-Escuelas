@@ -8,6 +8,7 @@ import {
   type AdaptadorCostosInstalaciones,
   type AdaptadorIngresos,
   type AsientoIngreso,
+  type ConsumoClienteFuente,
   type CostoParaRegistrar,
   type IngresoParaRegistrar,
   type LiquidacionFuente,
@@ -40,6 +41,7 @@ export interface ClienteSupabaseFinanzas {
 type Fila = Record<string, unknown>;
 
 const COLUMNAS_LIQUIDACION = 'id,fecha,monto,descripcion';
+const COLUMNAS_CONSUMO_CLIENTE = 'id,cliente_id,fecha,descripcion,cantidad,unidad';
 const COLUMNAS_VENTA = 'id,numero,total,estado,creado_en';
 const COLUMNAS_SALIDA = 'id,numero,fecha_fin,estado,cobrado,invertido,ganancia';
 const COLUMNAS_ASIENTO = 'id,fecha,descripcion,origen_modulo,origen_id,estado,reversa_de_id';
@@ -111,6 +113,18 @@ function liquidacionDe(fila: Fila): LiquidacionFuente {
   };
 }
 
+function consumoClienteDe(fila: Fila): ConsumoClienteFuente {
+  const unidad = texto(fila.unidad);
+  return {
+    id: idPositivo(fila.id) ?? 0,
+    cliente_id: idPositivo(fila.cliente_id) ?? 0,
+    fecha: texto(fila.fecha),
+    descripcion: typeof fila.descripcion === 'string' ? fila.descripcion : null,
+    cantidad: valorMonetario(fila.cantidad) ?? 0,
+    unidad: unidad === 'fotocopias' ? 'fotocopias' : 'quetzales',
+  };
+}
+
 function ventaDe(fila: Fila): VentaFuente {
   return {
     id: idPositivo(fila.id) ?? 0,
@@ -162,12 +176,15 @@ async function registrarMovimiento(
   evento?: OpcionesEventoFinanzas,
 ): Promise<number> {
   const caja = cuentas[CUENTAS_INGRESO.caja];
+  const cuentasPorCobrar = cuentas[CUENTAS_INGRESO.cuentasPorCobrar];
   const ingresos = cuentas[CUENTAS_INGRESO.ingresos];
   const costoVentas = cuentas[CUENTA_COSTO_VENTAS];
   if (caja === undefined) throw new Error('Falta la cuenta 1.01 del catálogo de Finanzas.');
   const partidas = movimiento.partidas.map((partida) => {
     const cuentaId = partida.cuentaCodigo === CUENTAS_INGRESO.caja
       ? caja
+      : partida.cuentaCodigo === CUENTAS_INGRESO.cuentasPorCobrar
+        ? cuentasPorCobrar
       : partida.cuentaCodigo === CUENTAS_INGRESO.ingresos
         ? ingresos
         : partida.cuentaCodigo === CUENTA_COSTO_VENTAS
@@ -209,6 +226,19 @@ async function registrarMovimiento(
 
 export function crearAdaptadorIngresosSupabase(cliente: ClienteSupabaseFinanzas, evento?: OpcionesEventoFinanzas): AdaptadorIngresos {
   return {
+    async consumosClientes(desde, hasta) {
+      if (!esISODate(desde) || !esISODate(hasta)) throw new Error('Rango de consumos no válido.');
+      const filasResultado = await listarTodasLasFilas((inicio, fin) =>
+        cliente.from('consumos_clientes')
+          .select(COLUMNAS_CONSUMO_CLIENTE)
+          .gte('fecha', desde)
+          .lte('fecha', hasta)
+          .order('id', { ascending: true })
+          .range(inicio, fin),
+      );
+      return filasResultado.map(consumoClienteDe);
+    },
+
     async liquidaciones(desde, hasta) {
       if (!esISODate(desde) || !esISODate(hasta)) throw new Error('Rango de liquidaciones no válido.');
       const filasResultado = await listarTodasLasFilas((inicio, fin) =>
@@ -259,6 +289,15 @@ export function crearAdaptadorIngresosSupabase(cliente: ClienteSupabaseFinanzas,
       return fila ? liquidacionDe(fila) : null;
     },
 
+    async consumoClientePorId(id) {
+      const respuesta = await cliente.from('consumos_clientes')
+        .select(COLUMNAS_CONSUMO_CLIENTE)
+        .eq('id', id)
+        .maybeSingle();
+      const fila = filaUnica(respuesta);
+      return fila ? consumoClienteDe(fila) : null;
+    },
+
     async ventaPorId(id) {
       const respuesta = await cliente.from('libreria_ventas')
         .select(COLUMNAS_VENTA)
@@ -280,7 +319,7 @@ export function crearAdaptadorIngresosSupabase(cliente: ClienteSupabaseFinanzas,
     async cuentas() {
       const respuesta = await cliente.from('finanzas_cuentas')
         .select('codigo,id')
-        .in('codigo', [CUENTAS_INGRESO.caja, CUENTAS_INGRESO.ingresos, CUENTA_COSTO_VENTAS]);
+        .in('codigo', [CUENTAS_INGRESO.caja, CUENTAS_INGRESO.cuentasPorCobrar, CUENTAS_INGRESO.ingresos, CUENTA_COSTO_VENTAS]);
       const resultado: Record<string, number> = {};
       for (const fila of filas(respuesta)) {
         const codigo = texto(fila.codigo);

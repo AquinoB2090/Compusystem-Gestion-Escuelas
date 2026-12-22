@@ -30,6 +30,7 @@ export type SesionLike = {
 export type DependenciasEventoFinanzas = {
   obtenerFechaReversion?: () => string;
   clienteFinanzas?: ClienteSupabaseFinanzas;
+  tipoEscuela?: 'consumo' | 'liquidacion';
 };
 
 export function moduloValido(valor: unknown): valor is ModuloIngreso {
@@ -53,6 +54,9 @@ export async function ejecutarEventoFinanzasServidor(
   dependencias: DependenciasEventoFinanzas = {},
 ): Promise<ResultadoEventoFinanzas> {
   if (!moduloValido(modulo) || idValido(idEntrada) === null) return { ok: false, aviso: 'Evento de finanzas no válido.', status: 400 };
+  if (dependencias.tipoEscuela === 'consumo' && modulo !== 'escuelas') {
+    return { ok: false, aviso: 'El tipo de evento no corresponde al módulo de finanzas.', status: 400 };
+  }
   const id = idValido(idEntrada) as number;
   const { data: { user } } = await session.auth.getUser();
   if (!user) return { ok: false, aviso: 'Inicia sesión para continuar.', status: 401 };
@@ -63,7 +67,9 @@ export async function ejecutarEventoFinanzasServidor(
     return { ok: false, aviso: 'No tienes permiso para contabilizar movimientos.', status: 403 };
   }
 
-  const tabla = modulo === 'escuelas' ? 'liquidaciones_clientes' : modulo === 'libreria' ? 'libreria_ventas' : 'instalaciones_salidas';
+  const tabla = modulo === 'escuelas'
+    ? dependencias.tipoEscuela === 'consumo' ? 'consumos_clientes' : 'liquidaciones_clientes'
+    : modulo === 'libreria' ? 'libreria_ventas' : 'instalaciones_salidas';
   const { data: fuente, error: errorFuente } = await (session as unknown as { from: (t: string) => { select: (c: string) => { eq: (c: string, v: unknown) => { maybeSingle: () => Promise<{ data: { id?: number } | null; error: { message?: string } | null }> } } } }).from(tabla).select('id').eq('id', id).maybeSingle();
   if (errorFuente) return { ok: false, aviso: errorFuente.message || 'No se pudo validar el registro origen.', status: 400 };
   // Para IDs inexistentes/no visibles solo admin puede disparar sincronización (caso de regularización/reversión huérfana).
@@ -76,7 +82,12 @@ export async function ejecutarEventoFinanzasServidor(
   const avisos: string[] = [];
   const fechaReversion = dependencias.obtenerFechaReversion?.() ?? fechaActualGuatemala();
   try {
-    await sincronizarIngresoPorEvento(crearAdaptadorIngresosSupabase(db, opcionesEvento), { modulo, id, fechaReversion });
+    await sincronizarIngresoPorEvento(crearAdaptadorIngresosSupabase(db, opcionesEvento), {
+      modulo,
+      id,
+      fechaReversion,
+      tipoEscuela: dependencias.tipoEscuela,
+    });
   } catch (error) {
     avisos.push(aviso(mensajeDe(error), 'el asiento automático de ingreso'));
   }

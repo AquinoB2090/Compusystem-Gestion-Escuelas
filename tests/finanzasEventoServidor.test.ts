@@ -32,9 +32,10 @@ function crearSesion(opts: {
             range() { return q; },
             async maybeSingle() {
               if (tabla === 'perfiles') return { data: opts.rol ? { rol: opts.rol } : null, error: null };
-              if (tabla === 'liquidaciones_clientes' || tabla === 'libreria_ventas' || tabla === 'instalaciones_salidas') {
+              if (tabla === 'consumos_clientes' || tabla === 'liquidaciones_clientes' || tabla === 'libreria_ventas' || tabla === 'instalaciones_salidas') {
                 if (opts.fuenteError) return { data: null, error: { message: opts.fuenteError } };
                 if (opts.fuenteExiste === false) return { data: null, error: null };
+                if (tabla === 'consumos_clientes' && opts.venta) return { data: opts.venta, error: null };
                 if (tabla === 'libreria_ventas' && opts.venta) return { data: opts.venta, error: null };
                 if (tabla === 'liquidaciones_clientes' && opts.venta) return { data: opts.venta, error: null };
                 if (tabla === 'instalaciones_salidas' && opts.venta) return { data: opts.venta, error: null };
@@ -53,7 +54,7 @@ function crearSesion(opts: {
               const resolver = async () => {
                 if (tabla === 'finanzas_cuentas') {
                   const codigos = (filtros['__in_codigo'] as string[] | undefined) ?? [];
-                  const mapa: Record<string, number> = { '1.01': 10, '4.01': 40, '5.01': 50 };
+                  const mapa: Record<string, number> = { '1.01': 10, '1.02': 20, '4.01': 40, '5.01': 50 };
                   return { data: codigos.map((c) => ({ codigo: c, id: mapa[c] ?? 99 })), error: null };
                 }
                 if (tabla === 'finanzas_asientos') {
@@ -90,6 +91,40 @@ function crearSesion(opts: {
     },
   };
 }
+
+test('consumo de cliente valida el origen y registra saldo por cobrar contra ingresos', async () => {
+  const rpcCalls: Array<{ funcion: string; args: Record<string, unknown> }> = [];
+  const consumo = {
+    id: 41,
+    cliente_id: 7,
+    fecha: '2026-06-10',
+    descripcion: 'Fotocopias',
+    cantidad: 20,
+    unidad: 'fotocopias',
+  };
+  const session = crearSesion({ rol: 'admin', fuenteExiste: true, venta: consumo, asientos: [], rpcCalls });
+  const service = crearSesion({ rol: null, fuenteExiste: true, venta: consumo, asientos: [], rpcCalls });
+  const resultado = await ejecutarEventoFinanzasServidor(
+    session as any,
+    'escuelas',
+    41,
+    { clienteFinanzas: service as any, tipoEscuela: 'consumo', obtenerFechaReversion: () => '2026-06-11' },
+  );
+
+  assert.deepEqual(resultado, { ok: true, aviso: null });
+  assert.equal(rpcCalls.length, 1);
+  assert.equal(rpcCalls[0].funcion, 'finanzas_registrar_asiento_evento');
+  assert.equal(rpcCalls[0].args.p_origen_modulo, 'escuelas');
+  assert.match(String(rpcCalls[0].args.p_origen_id), /^escuelas:consumo:41:v1:/);
+  assert.deepEqual(
+    (rpcCalls[0].args.p_partidas as Array<{ cuenta_id: number; debe: number; haber: number }>).map((partida) => [
+      partida.cuenta_id,
+      partida.debe,
+      partida.haber,
+    ]),
+    [[20, 5, 0], [40, 0, 5]],
+  );
+});
 
 test('rechaza usuario no autenticado', async () => {
   const r = await ejecutarEventoFinanzasServidor(crearSesion({ userId: null, rol: 'ventas' }) as any, 'libreria', 1);

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { buildClientStatementPdf } from '@/lib/clientStatementPdf';
-import { notificarIngresoFinanzas } from '@/lib/finanzasEventos';
+import { notificarConsumoClienteFinanzas, notificarIngresoFinanzas } from '@/lib/finanzasEventos';
 import {
   REPORT_TYPES,
   reportTypeLabel,
@@ -268,20 +268,24 @@ export default function AdminClients() {
     }
     setBusy(true);
     setError('');
-    const { error: insertError } = await db.from('consumos_clientes').insert({
+    const { data: insertado, error: insertError } = await db.from('consumos_clientes').insert({
       cliente_id: selected,
       fecha: data.get('fecha'),
       descripcion: String(data.get('descripcion') || ''),
       cantidad,
       unidad,
-    });
+    }).select('id').single();
     setBusy(false);
     if (insertError) {
       setError(insertError.message);
       return;
     }
+    const consumoId = Number(insertado?.id);
+    const aviso = Number.isSafeInteger(consumoId) && consumoId > 0
+      ? await notificarConsumoClienteFinanzas(db, consumoId)
+      : 'Finanzas no pudo identificar el consumo registrado.';
     form.reset();
-    setNotice('Consumo registrado.');
+    setNotice(aviso ? `Consumo registrado. ${aviso}` : 'Consumo registrado.');
     await load();
   }
 
@@ -362,7 +366,9 @@ export default function AdminClients() {
       setError(result.error.message);
       return;
     }
-    const aviso = isConsumption ? null : await notificarIngresoFinanzas(db, 'escuelas', row.id);
+    const aviso = isConsumption
+      ? await notificarConsumoClienteFinanzas(db, row.id)
+      : await notificarIngresoFinanzas(db, 'escuelas', row.id);
     setNotice(aviso ? `Movimiento actualizado. ${aviso}` : 'Movimiento actualizado.');
     await load();
   }
@@ -380,7 +386,9 @@ export default function AdminClients() {
       setError(result.error.message);
       return;
     }
-    const aviso = kind === 'consumo' ? null : await notificarIngresoFinanzas(db, 'escuelas', id);
+    const aviso = kind === 'consumo'
+      ? await notificarConsumoClienteFinanzas(db, id)
+      : await notificarIngresoFinanzas(db, 'escuelas', id);
     setNotice(aviso ? `Movimiento eliminado. ${aviso}` : 'Movimiento eliminado.');
     await load();
   }

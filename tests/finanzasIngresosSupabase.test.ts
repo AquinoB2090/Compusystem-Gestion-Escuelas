@@ -105,6 +105,37 @@ test("ventas mantiene ventana semiabierta por creado_en en horario Guatemala", a
   assert.deepEqual(consultas.libreria_ventas.llamadas.lt, ["creado_en", "2026-12-22T00:00:00-06:00"]);
 });
 
+test("adaptador consulta consumos de clientes por fecha y conserva la unidad contable", async () => {
+  const consultas: Record<string, any> = {};
+  const cliente = {
+    from(tabla: string) {
+      const consulta = crearConsulta({
+        data: tabla === "consumos_clientes"
+          ? [{ id: 8, cliente_id: 3, fecha: "2026-12-10", descripcion: "Copias", cantidad: 12, unidad: "fotocopias" }]
+          : [],
+        error: null,
+      });
+      consultas[tabla] = consulta;
+      return consulta;
+    },
+    async rpc() { return { data: 55, error: null }; },
+  };
+
+  const adaptador = crearAdaptadorIngresosSupabase(cliente as any);
+  const consumos = await adaptador.consumosClientes("2026-12-01", "2026-12-31");
+
+  assert.deepEqual(consultas.consumos_clientes.llamadas.gte, ["fecha", "2026-12-01"]);
+  assert.deepEqual(consultas.consumos_clientes.llamadas.lte, ["fecha", "2026-12-31"]);
+  assert.deepEqual(consumos, [{
+    id: 8,
+    cliente_id: 3,
+    fecha: "2026-12-10",
+    descripcion: "Copias",
+    cantidad: 12,
+    unidad: "fotocopias",
+  }]);
+});
+
 
 test("liquidaciones pagina m?s de 1000 filas y conserva el rango completo", async () => {
   const rangos: Array<[number, number]> = [];
