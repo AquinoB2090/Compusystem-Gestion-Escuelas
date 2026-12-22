@@ -1,5 +1,13 @@
 import { esISODate } from './finanzasIngresos';
 
+export const CATEGORIAS_GASTOS_FIJOS = ['Luz', 'Agua', 'Internet', 'Comida'] as const;
+export type CategoriaGastoFijo = typeof CATEGORIAS_GASTOS_FIJOS[number];
+
+export function periodicidadCategoriaGasto(categoria: string): 'diaria' | 'mensual' | null {
+  if (!CATEGORIAS_GASTOS_FIJOS.some((item) => item === categoria)) return null;
+  return categoria === 'Comida' ? 'diaria' : 'mensual';
+}
+
 export function periodoGastoFijo(periodicidad: string, fecha: string): string | null {
   if (!esISODate(fecha)) return null;
   const fechaValida = new Date(`${fecha}T00:00:00.000Z`);
