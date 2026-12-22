@@ -2,7 +2,7 @@ export const FINANZAS_ORIGENES = ["escuelas", "libreria", "instalacion", "manual
 export type FinanzasOrigen = (typeof FINANZAS_ORIGENES)[number];
 export type TipoCuenta = "activo" | "pasivo" | "capital" | "ingreso" | "costo" | "gasto";
 export type EstadoPeriodo = "abierto" | "cerrado";
-export type PeriodicidadGasto = "semanal" | "quincenal" | "mensual" | "anual";
+export type PeriodicidadGasto = "diaria" | "semanal" | "quincenal" | "mensual" | "anual";
 export type EstadoGastoEsperado = "pendiente" | "pagado" | "cancelado";
 
 export interface CuentaContable {

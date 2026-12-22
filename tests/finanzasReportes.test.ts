@@ -16,6 +16,7 @@ import {
   utilidadAcumuladaDesdeSaldos,
 } from "../src/lib/finanzasReportes";
 import { cargarPaginasFinanzas } from "../src/lib/finanzasPaginacion";
+import { periodoGastoFijo } from "../src/lib/finanzasGastosFijos";
 
 const mayor = (tipo: string, debe: number, haber: number, origen = "libreria") => ({
   fecha: "2027-01-15", descripcion: "Prueba", origen_modulo: origen, origen_id: "x",
@@ -102,6 +103,14 @@ test("los vencimientos de gastos fijos se calculan por periodicidad", () => {
   assert.equal(proximoVencimiento({ ...base, periodicidad: "quincenal", dia_pago: 10 }, "2027-01-12"), "2027-01-25");
   assert.equal(proximoVencimiento({ ...base, periodicidad: "semanal", dia_pago: 1 }, "2027-01-13"), "2027-01-18");
   assert.equal(proximoVencimiento({ ...base, periodicidad: "anual", dia_pago: 20 }, "2027-01-10"), "2027-05-20");
+  assert.equal(proximoVencimiento({ ...base, periodicidad: "diaria", dia_pago: 1 }, "2027-01-10"), "2027-01-10");
+});
+
+test("los gastos variables agrupan facturas por mes y comida por día", () => {
+  assert.equal(periodoGastoFijo("mensual", "2027-01-18"), "2027-01-01");
+  assert.equal(periodoGastoFijo("diaria", "2027-01-18"), "2027-01-18");
+  assert.equal(periodoGastoFijo("semanal", "2027-01-18"), null);
+  assert.equal(periodoGastoFijo("diaria", "2027-02-30"), null);
 });
 
 test("la comparación de gastos esperados contrasta presupuesto contra real", () => {
