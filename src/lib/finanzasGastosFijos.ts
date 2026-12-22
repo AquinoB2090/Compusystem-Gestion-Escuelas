@@ -8,6 +8,14 @@ export function periodicidadCategoriaGasto(categoria: string): 'diaria' | 'mensu
   return categoria === 'Comida' ? 'diaria' : 'mensual';
 }
 
+export function requiereConsumoCategoriaGasto(categoria: string): boolean {
+  return categoria === 'Luz' || categoria === 'Agua';
+}
+
+export function requiereUbicacionCategoriaGasto(categoria: string): boolean {
+  return categoria === 'Luz' || categoria === 'Agua' || categoria === 'Internet';
+}
+
 export function periodoGastoFijo(periodicidad: string, fecha: string): string | null {
   if (!esISODate(fecha)) return null;
   const fechaValida = new Date(`${fecha}T00:00:00.000Z`);

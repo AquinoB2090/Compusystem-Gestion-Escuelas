@@ -14,10 +14,12 @@ type FilaRegistro = {
   estado: 'pendiente' | 'pagado';
   fecha_pago: string | null;
   asiento_pago_id: number | null;
+  consumo: number | null;
+  ubicacion: string | null;
   finanzas_gastos_fijos: { descripcion: string; periodicidad: string } | null;
 };
 
-const COLUMNAS_REGISTRO = 'id,gasto_fijo_id,fecha,periodo,monto,asiento_id,estado,fecha_pago,asiento_pago_id,finanzas_gastos_fijos(descripcion,periodicidad)';
+const COLUMNAS_REGISTRO = 'id,gasto_fijo_id,fecha,periodo,monto,asiento_id,estado,fecha_pago,asiento_pago_id,consumo,ubicacion,finanzas_gastos_fijos(descripcion,periodicidad)';
 
 export default async function GastosFijosPage() {
   const supabase = await createClient();
@@ -47,6 +49,8 @@ export default async function GastosFijosPage() {
     estado: fila.estado,
     fecha_pago: fila.fecha_pago,
     asiento_pago_id: fila.asiento_pago_id,
+    consumo: fila.consumo === null ? null : numero(fila.consumo),
+    ubicacion: fila.ubicacion,
     gasto_descripcion: fila.finanzas_gastos_fijos?.descripcion ?? '',
     periodicidad: fila.finanzas_gastos_fijos?.periodicidad ?? '',
     })) as GastoFijoRegistroFila[];

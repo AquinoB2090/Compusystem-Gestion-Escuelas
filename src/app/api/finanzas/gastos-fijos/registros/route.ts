@@ -1,7 +1,12 @@
 import { NextResponse } from 'next/server';
 import { autorizarFinanzas, idFin, montoFin, textoFin } from '@/lib/finanzasAcceso';
 import { esISODate } from '@/lib/finanzasIngresos';
-import { periodicidadCategoriaGasto, periodoGastoFijo } from '@/lib/finanzasGastosFijos';
+import {
+  periodicidadCategoriaGasto,
+  periodoGastoFijo,
+  requiereConsumoCategoriaGasto,
+  requiereUbicacionCategoriaGasto,
+} from '@/lib/finanzasGastosFijos';
 import { cargarPaginasFinanzas } from '@/lib/finanzasPaginacion';
 
 function relacion(valor: unknown): Record<string, unknown> | null {
@@ -14,10 +19,10 @@ export async function GET() {
   if ('error' in acceso) return acceso.error;
   const [recientes, pendientes] = await Promise.all([
     acceso.session.from('finanzas_gastos_fijos_registros')
-      .select('id,gasto_fijo_id,fecha,periodo,monto,asiento_id,estado,fecha_pago,asiento_pago_id,creado_en,finanzas_gastos_fijos(descripcion,periodicidad)')
+      .select('id,gasto_fijo_id,fecha,periodo,monto,asiento_id,estado,fecha_pago,asiento_pago_id,consumo,ubicacion,creado_en,finanzas_gastos_fijos(descripcion,periodicidad)')
       .order('fecha', { ascending: false }).order('id', { ascending: false }).limit(200),
     cargarPaginasFinanzas((desde, hasta) => acceso.session.from('finanzas_gastos_fijos_registros')
-      .select('id,gasto_fijo_id,fecha,periodo,monto,asiento_id,estado,fecha_pago,asiento_pago_id,creado_en,finanzas_gastos_fijos(descripcion,periodicidad)')
+      .select('id,gasto_fijo_id,fecha,periodo,monto,asiento_id,estado,fecha_pago,asiento_pago_id,consumo,ubicacion,creado_en,finanzas_gastos_fijos(descripcion,periodicidad)')
       .eq('estado', 'pendiente').order('fecha').order('id').range(desde, hasta)),
   ]);
   if (recientes.error || pendientes.error) {
@@ -39,6 +44,8 @@ export async function GET() {
       estado: fila.estado,
       fecha_pago: fila.fecha_pago,
       asiento_pago_id: fila.asiento_pago_id,
+      consumo: fila.consumo,
+      ubicacion: fila.ubicacion,
       creado_en: fila.creado_en,
       gasto_descripcion: String(gasto?.descripcion ?? ''),
       periodicidad: String(gasto?.periodicidad ?? ''),
@@ -54,6 +61,13 @@ export async function POST(request: Request) {
   const categoria = textoFin(cuerpo?.categoria, 50);
   const fecha = cuerpo?.fecha;
   const monto = montoFin(cuerpo?.monto);
+  const requiereConsumo = requiereConsumoCategoriaGasto(categoria);
+  const requiereUbicacion = requiereUbicacionCategoriaGasto(categoria);
+  const consumoEntrada = Number(cuerpo?.consumo);
+  const consumo = requiereConsumo && Number.isFinite(consumoEntrada)
+    ? Math.round((consumoEntrada + Number.EPSILON) * 1000) / 1000
+    : null;
+  const ubicacion = requiereUbicacion ? textoFin(cuerpo?.ubicacion, 250) || null : null;
   const estado = cuerpo?.estado === undefined ? 'pagado' : cuerpo.estado;
   const fechaPago = estado === 'pagado' ? (cuerpo?.fecha_pago || fecha) : null;
   const pagadoA = textoFin(cuerpo?.pagado_a, 150) || null;
@@ -62,6 +76,10 @@ export async function POST(request: Request) {
     !periodicidad
     || !esISODate(fecha)
     || monto === null
+    || (requiereConsumo && (consumo === null || consumo <= 0))
+    || (!requiereConsumo && cuerpo?.consumo !== null && cuerpo?.consumo !== undefined && cuerpo?.consumo !== '')
+    || (requiereUbicacion && !ubicacion)
+    || (!requiereUbicacion && cuerpo?.ubicacion !== null && cuerpo?.ubicacion !== undefined && cuerpo?.ubicacion !== '')
     || !['pendiente', 'pagado'].includes(estado)
     || (fechaPago !== null && !periodoGastoFijo('mensual', fechaPago))
     || (estado === 'pagado' && fechaPago === null)
@@ -73,7 +91,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Selecciona una categoría de gasto válida.' }, { status: 400 });
   }
 
-  const { data, error } = await acceso.session.rpc('finanzas_registrar_recibo_gasto_fijo', {
+  const { data, error } = await acceso.session.rpc('finanzas_registrar_recibo_gasto_fijo_detalle', {
     p_categoria: categoria,
     p_fecha: fecha,
     p_monto: monto,
@@ -81,6 +99,8 @@ export async function POST(request: Request) {
     p_fecha_pago: fechaPago,
     p_pagado_a: pagadoA,
     p_periodo: periodo,
+    p_consumo: consumo,
+    p_ubicacion: ubicacion,
   });
   if (error) {
     const duplicado = error.code === '23505';
