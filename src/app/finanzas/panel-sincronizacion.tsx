@@ -27,7 +27,7 @@ export default function PanelSincronizacion({ desde, hasta }: { desde: string; h
       const costos = cuerpo?.costos ?? {};
       const partes = [`ingresos: ${resultado.registros ?? 0} registrados, ${resultado.reversiones ?? 0} reversiones, ${resultado.omitidos ?? 0} sin cambios`];
       if (costos && typeof costos === 'object') partes.push(`costos de instalaciones: ${costos.registros ?? 0} registrados, ${costos.reversiones ?? 0} reversiones, ${costos.omitidos ?? 0} sin cambios`);
-      setAviso(`Sincronizaci?n lista. ${partes.join('. ')}.`);
+      setAviso(`Sincronización lista. ${partes.join('. ')}.`);
       // Los indicadores del resumen dependen de los asientos contabilizados: hay que refrescarlos.
       router.refresh();
     } catch (fallo) {

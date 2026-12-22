@@ -113,6 +113,137 @@ export function elegirAsientoVigente(candidatos: readonly CandidatoAsiento[]): n
 
 export const origenGastoEsperado = (id: number): string => `gasto-esperado:${id}`;
 
+/**
+ * Extrae el identificador base de un `origen_id` versionado del libro contable.
+ * Ej: "instalacion:salida:14:v1:e60e9e331fa9cf41" -> "instalacion:salida:14"
+ */
+export function extraerBaseOrigenId(origenId: string): string {
+  const coincidencia = /^(.+):v\d+:[0-9a-f]{8}(?:[0-9a-f]{8})?$/.exec(origenId);
+  return coincidencia ? coincidencia[1] : origenId;
+}
+
+/**
+ * Determina el conjunto de claves base de origen que tienen un asiento vigente
+ * (contabilizado y no revertido) en el libro contable.
+ */
+export function basesVigentesDesdeAsientos(
+  asientos: readonly { id: number; origen_modulo: string; origen_id: string; estado: string; reversa_de_id: number | null }[],
+): Map<string, number> {
+  const revertidos = new Set<number>();
+  for (const asiento of asientos) {
+    if (asiento.reversa_de_id !== null) revertidos.add(asiento.reversa_de_id);
+    if (asiento.origen_modulo === 'manual' && /^reversa:\d+$/.test(asiento.origen_id)) {
+      revertidos.add(Number(asiento.origen_id.slice('reversa:'.length)));
+    }
+  }
+  const mapa = new Map<string, number>();
+  for (const asiento of asientos) {
+    if (asiento.estado !== 'contabilizado' || revertidos.has(asiento.id)) continue;
+    if (asiento.origen_modulo === 'manual') continue;
+    mapa.set(extraerBaseOrigenId(asiento.origen_id), asiento.id);
+  }
+  return mapa;
+}
+
+export interface ResumenInstalaciones {
+  totalOrdenes: number;
+  activas: number;
+  pendientesCobro: number;
+  finalizadas: number;
+  cobrado: number;
+  invertido: number;
+  descuentoFactura: number;
+  ganancia: number;
+  ingresosContabilizados: number;
+  ingresosPendientes: number;
+  montoPendienteIngreso: number;
+  costosContabilizados: number;
+  costosPendientes: number;
+  montoPendienteCosto: number;
+}
+
+export function resumirInstalaciones(
+  salidasFinalizadas: readonly {
+    id: number;
+    cobrado?: number | string | null;
+    invertido?: number | string | null;
+    descuento_factura?: number | string | null;
+    ganancia?: number | string | null;
+  }[],
+  conteosEstado: { activas?: number; pendientesCobro?: number; totalOrdenes?: number },
+  basesVigentes: ReadonlyMap<string, number>,
+): ResumenInstalaciones {
+  let cobrado = 0;
+  let invertido = 0;
+  let descuentoFactura = 0;
+  let ganancia = 0;
+  let ingresosContabilizados = 0;
+  let ingresosPendientes = 0;
+  let montoPendienteIngreso = 0;
+  let costosContabilizados = 0;
+  let costosPendientes = 0;
+  let montoPendienteCosto = 0;
+
+  for (const salida of salidasFinalizadas) {
+    const c = numero(salida.cobrado);
+    const inv = numero(salida.invertido);
+    const desc = numero(salida.descuento_factura);
+    const gan = numero(salida.ganancia);
+    cobrado += c;
+    invertido += inv;
+    descuentoFactura += desc;
+    ganancia += gan;
+    if (c > 0) {
+      if (basesVigentes.has(`instalacion:salida:${salida.id}`)) ingresosContabilizados += 1;
+      else {
+        ingresosPendientes += 1;
+        montoPendienteIngreso += c;
+      }
+    }
+    if (inv > 0) {
+      if (basesVigentes.has(`instalacion:costo-salida:${salida.id}`)) costosContabilizados += 1;
+      else {
+        costosPendientes += 1;
+        montoPendienteCosto += inv;
+      }
+    }
+  }
+
+  return {
+    totalOrdenes: conteosEstado.totalOrdenes ?? salidasFinalizadas.length + (conteosEstado.activas ?? 0) + (conteosEstado.pendientesCobro ?? 0),
+    activas: conteosEstado.activas ?? 0,
+    pendientesCobro: conteosEstado.pendientesCobro ?? 0,
+    finalizadas: salidasFinalizadas.length,
+    cobrado: centavos(cobrado),
+    invertido: centavos(invertido),
+    descuentoFactura: centavos(descuentoFactura),
+    ganancia: centavos(ganancia),
+    ingresosContabilizados,
+    ingresosPendientes,
+    montoPendienteIngreso: centavos(montoPendienteIngreso),
+    costosContabilizados,
+    costosPendientes,
+    montoPendienteCosto: centavos(montoPendienteCosto),
+  };
+}
+
+/**
+ * Calcula la utilidad neta acumulada a partir del balance de saldos (todas las fechas),
+ * para que el Balance General cuadre aunque el Estado de Resultados esté filtrado por rango.
+ */
+export function utilidadAcumuladaDesdeSaldos(saldos: readonly FilaSaldoCuenta[]): number {
+  let ingresos = 0;
+  let costos = 0;
+  let gastos = 0;
+  for (const fila of saldos) {
+    const saldo = numero(fila.saldo);
+    if (fila.tipo === 'ingreso') ingresos += -saldo;
+    else if (fila.tipo === 'costo') costos += saldo;
+    else if (fila.tipo === 'gasto') gastos += saldo;
+  }
+  return centavos(ingresos - costos - gastos);
+}
+
 const centavos = (valor: number) => Math.round((valor + Number.EPSILON) * 100) / 100;
 
 export const numero = (valor: number | string | null | undefined): number =>
