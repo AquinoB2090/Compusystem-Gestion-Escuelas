@@ -9,7 +9,7 @@ export async function GET() {
   const acceso = await autorizarFinanzas();
   if ('error' in acceso) return acceso.error;
   const { data, error } = await acceso.session.from('finanzas_costos')
-    .select('id,fecha,descripcion,monto,asiento_id,creado_en,finanzas_cuentas(codigo,nombre)')
+    .select('id,fecha,descripcion,pagado_a,monto,asiento_id,creado_en,finanzas_cuentas(codigo,nombre)')
     .order('fecha', { ascending: false }).order('id', { ascending: false }).limit(300);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ costos: data ?? [] });
@@ -21,6 +21,7 @@ export async function POST(request: Request) {
   const cuerpo = await request.json().catch(() => null);
   const fecha = cuerpo?.fecha;
   const descripcion = textoFin(cuerpo?.descripcion, 500);
+  const pagadoA = textoFin(cuerpo?.pagado_a, 150) || null;
   const monto = montoFin(cuerpo?.monto);
   const cuentaId = idFin(cuerpo?.cuenta_id);
   if (!esISODate(fecha) || !descripcion || monto === null || cuentaId === null) {
@@ -33,7 +34,7 @@ export async function POST(request: Request) {
 
   const origenId = `costo:${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
   const { data: fila, error: errorFila } = await acceso.admin.from('finanzas_costos')
-    .insert({ fecha, descripcion, monto, cuenta_id: cuentaId, origen_modulo: 'manual', origen_id: origenId, creado_por: acceso.userId })
+    .insert({ fecha, descripcion, pagado_a: pagadoA, monto, cuenta_id: cuentaId, origen_modulo: 'manual', origen_id: origenId, creado_por: acceso.userId })
     .select('id').single();
   if (errorFila || !fila) return NextResponse.json({ error: errorFila?.message ?? 'No se pudo registrar el costo.' }, { status: 500 });
 

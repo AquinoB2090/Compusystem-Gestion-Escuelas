@@ -7,6 +7,7 @@ type FilaCosto = {
   id: number;
   fecha: string;
   descripcion: string;
+  pagado_a: string | null;
   monto: number | string;
   asiento_id: number | null;
   finanzas_cuentas: { codigo: string; nombre: string } | null;
@@ -36,7 +37,7 @@ export default async function CostosPage() {
   const [cuentas, costos, costosMayor] = await Promise.all([
     supabase.from('finanzas_cuentas').select('id,codigo,nombre').eq('tipo', 'costo').eq('activa', true).eq('permite_movimientos', true).order('codigo'),
     supabase.from('finanzas_costos')
-      .select('id,fecha,descripcion,monto,asiento_id,finanzas_cuentas(codigo,nombre)')
+      .select('id,fecha,descripcion,pagado_a,monto,asiento_id,finanzas_cuentas(codigo,nombre)')
       .order('fecha', { ascending: false }).order('id', { ascending: false }).limit(300),
     supabase.from('finanzas_libro_mayor')
       .select('asiento_id,fecha,descripcion,origen_modulo,origen_id,cuenta_codigo,cuenta_nombre,tipo,debe,haber')
@@ -54,6 +55,7 @@ export default async function CostosPage() {
     id: fila.id,
     fecha: fila.fecha,
     descripcion: fila.descripcion,
+    pagado_a: fila.pagado_a,
     monto: numero(fila.monto),
     asiento_id: fila.asiento_id,
     cuenta: cuentaTexto(fila.finanzas_cuentas),
@@ -82,6 +84,7 @@ export default async function CostosPage() {
       filas={filas}
       cuentas={opciones}
       hoy={fechaActualGuatemala()}
+      permitirDestinatario
     />
 
     <section className="fin-card" aria-label="Costos de instalaciones derivados del libro mayor">

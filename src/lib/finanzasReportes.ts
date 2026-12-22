@@ -249,6 +249,41 @@ const centavos = (valor: number) => Math.round((valor + Number.EPSILON) * 100) /
 export const numero = (valor: number | string | null | undefined): number =>
   centavos(Number(valor ?? 0) || 0);
 
+export interface FilaDistribucionGasto {
+  categoria: string;
+  pagadoA: string | null;
+  monto: number | string;
+}
+
+export function agruparDistribucionGastos(
+  filas: readonly FilaDistribucionGasto[],
+  agrupacion: 'categoria' | 'persona',
+): Array<{ etiqueta: string; monto: number; porcentaje: number }> {
+  const montos = new Map<string, { etiqueta: string; monto: number }>();
+  for (const fila of filas) {
+    const monto = Number(fila.monto);
+    if (!Number.isFinite(monto) || monto <= 0) continue;
+    const etiqueta = agrupacion === 'persona'
+      ? fila.pagadoA?.trim() || 'Sin destinatario'
+      : fila.categoria.trim() || 'Otros gastos';
+    const clave = etiqueta.toLocaleLowerCase('es-GT');
+    const existente = montos.get(clave);
+    montos.set(clave, {
+      etiqueta: existente?.etiqueta ?? etiqueta,
+      monto: centavos((existente?.monto ?? 0) + monto),
+    });
+  }
+  const positivos = [...montos.values()].filter((fila) => fila.monto > 0);
+  const total = positivos.reduce((suma, fila) => suma + fila.monto, 0);
+  if (total <= 0) return [];
+  return positivos
+    .map((fila) => ({
+      ...fila,
+      porcentaje: Math.round((fila.monto / total) * 1000) / 10,
+    }))
+    .sort((a, b) => b.monto - a.monto);
+}
+
 export function quetzal(valor: number | string | null | undefined): string {
   const monto = numero(valor);
   return `Q ${monto.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

@@ -19,6 +19,7 @@ export interface GastoFijoRegistroFila {
   estado: 'pendiente' | 'pagado';
   fecha_pago: string | null;
   asiento_pago_id: number | null;
+  pagado_a: string | null;
   gasto_descripcion: string;
   periodicidad: string;
 }
@@ -45,11 +46,7 @@ export default function GastosFijosManager({ filas: iniciales, registrosIniciale
     fecha: hoy,
     monto: '',
     estado: 'pendiente' as 'pendiente' | 'pagado',
-    fecha_pago: hoy,
-  });
-  const [formularioPago, setFormularioPago] = useState({
-    registro_id: String(registrosIniciales.find((registro) => registro.estado === 'pendiente')?.id ?? ''),
-    fecha_pago: hoy,
+    pagado_a: '',
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -78,12 +75,6 @@ export default function GastosFijosManager({ filas: iniciales, registrosIniciale
       gasto_fijo_id: gastos.some((fila) => fila.id === Number(actual.gasto_fijo_id) && fila.activo && ['mensual', 'diaria'].includes(fila.periodicidad))
         ? actual.gasto_fijo_id
         : String(gastos.find((fila) => fila.activo && ['mensual', 'diaria'].includes(fila.periodicidad))?.id ?? ''),
-    }));
-    setFormularioPago((actual) => ({
-      ...actual,
-      registro_id: registrosActualizados.some((registro) => registro.id === Number(actual.registro_id) && registro.estado === 'pendiente')
-        ? actual.registro_id
-        : String(registrosActualizados.find((registro) => registro.estado === 'pendiente')?.id ?? ''),
     }));
   }
 
@@ -134,22 +125,22 @@ export default function GastosFijosManager({ filas: iniciales, registrosIniciale
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         ...formularioRegistro,
-        fecha_pago: formularioRegistro.estado === 'pagado' ? formularioRegistro.fecha_pago : null,
+        fecha: hoy,
+        fecha_pago: formularioRegistro.estado === 'pagado' ? hoy : null,
       }),
     }), formularioRegistro.estado === 'pagado'
       ? 'Recibo registrado y pagado.'
       : 'Recibo registrado como pendiente y contabilizado contra cuentas por pagar.');
-    if (exito) setFormularioRegistro({ ...formularioRegistro, monto: '' });
+    if (exito) setFormularioRegistro({ ...formularioRegistro, monto: '', pagado_a: '' });
   }
 
-  async function pagarPendiente(evento: FormEvent<HTMLFormElement>) {
-    evento.preventDefault();
-    await enviar(() => fetch('/api/finanzas/gastos-fijos/registros', {
+  function pagarPendiente(id: number) {
+    return () => enviar(() => fetch('/api/finanzas/gastos-fijos/registros', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        id: formularioPago.registro_id,
-        fecha_pago: formularioPago.fecha_pago,
+        id,
+        fecha_pago: hoy,
       }),
     }), 'Pago registrado; se canceló la cuenta por pagar contra caja.');
   }
@@ -167,10 +158,13 @@ export default function GastosFijosManager({ filas: iniciales, registrosIniciale
       <div>
         <span className="fin-eyebrow">MÓDULO FINANZAS</span>
         <h1>Gastos fijos</h1>
-        <p>Luz, agua e internet se registran por mes; comida se registra con un total diario. El monto de referencia sirve para planificar y el importe real se registra al ingresar la factura.</p>
+        <p>Registra el monto del recibo y su estado de pago. La fecha se completa automáticamente; los recibos pendientes se pueden marcar como pagados después.</p>
       </div>
     </header>
-    <form className="fin-form" onSubmit={guardar}>
+    <details className="fin-gastos-config" open={filas.length === 0}>
+      <summary>Configuración de gastos (opcional)</summary>
+      <p className="fin-nota-pie">Configura una vez las categorías que usarás. Luz, agua e internet se registran por mes; comida, por día.</p>
+      <form className="fin-form" onSubmit={guardar}>
       <label>Gasto<select required value={formulario.categoria} onChange={(evento) => setFormulario({ ...formulario, categoria: evento.target.value })}>
         <option value="">Selecciona un gasto</option>
         {categoriasDisponibles.map((opcion) => <option key={opcion} value={opcion}>{opcion}</option>)}
@@ -182,63 +176,54 @@ export default function GastosFijosManager({ filas: iniciales, registrosIniciale
         {cuentas.map((cuenta) => <option key={cuenta.id} value={cuenta.id}>{cuenta.codigo} {cuenta.nombre}</option>)}
       </select></label>
       <button className="fin-boton" type="submit" disabled={busy || !categoriasDisponibles.length}>{busy ? 'Guardando…' : 'Registrar gasto fijo'}</button>
-    </form>
-    {!categoriasDisponibles.length ? <p className="fin-nota-pie">Luz, agua, internet y comida ya están configurados. Puedes reactivar un gasto inactivo desde el listado.</p> : null}
+      </form>
+      {!categoriasDisponibles.length ? <p className="fin-nota-pie">Luz, agua, internet y comida ya están configurados. Puedes reactivar un gasto inactivo desde el listado.</p> : null}
+      {filas.length ? <div className="fin-tabla-wrap"><table className="fin-tabla">
+        <thead><tr><th>Gasto</th><th>Periodicidad</th><th>Día de pago</th><th>Monto de referencia</th><th>Cuenta</th><th>Próximo vencimiento</th><th>Estado</th><th>Acción</th></tr></thead>
+        <tbody>{filas.map((fila) => <tr key={fila.id}>
+          <td>{fila.descripcion}</td>
+          <td>{fila.periodicidad}</td>
+          <td className="fin-mono">{fila.periodicidad === 'diaria' ? 'Diario' : fila.dia_pago}</td>
+          <td className="fin-mono">{quetzal(fila.monto)}</td>
+          <td>{fila.cuenta || 'Sin cuenta'}</td>
+          <td className="fin-mono">{fila.activo ? proximoVencimiento(fila, hoy) : 'Inactivo'}</td>
+          <td>{fila.activo ? 'Activo' : 'Inactivo'}</td>
+          <td><button className="fin-boton-secundario" type="button" disabled={busy} onClick={alternar(fila.id, !fila.activo)}>{fila.activo ? 'Desactivar' : 'Reactivar'}</button></td>
+        </tr>)}</tbody>
+      </table></div> : <p className="fin-vacio">Todavía no hay categorías configuradas.</p>}
+    </details>
     {error ? <p className="fin-aviso fin-error">{error}</p> : null}
     {aviso ? <p className="fin-aviso fin-nota">{aviso}</p> : null}
-    {filas.length ? <div className="fin-tabla-wrap"><table className="fin-tabla">
-      <thead><tr><th>Gasto</th><th>Periodicidad</th><th>Día de pago</th><th>Monto de referencia</th><th>Cuenta</th><th>Próximo vencimiento</th><th>Estado</th><th>Acción</th></tr></thead>
-      <tbody>{filas.map((fila) => <tr key={fila.id}>
-        <td>{fila.descripcion}</td>
-        <td>{fila.periodicidad}</td>
-        <td className="fin-mono">{fila.periodicidad === 'diaria' ? 'Diario' : fila.dia_pago}</td>
-        <td className="fin-mono">{quetzal(fila.monto)}</td>
-        <td>{fila.cuenta || 'Sin cuenta'}</td>
-        <td className="fin-mono">{fila.activo ? proximoVencimiento(fila, hoy) : 'Inactivo'}</td>
-        <td>{fila.activo ? 'Activo' : 'Inactivo'}</td>
-        <td><button className="fin-boton-secundario" type="button" disabled={busy} onClick={alternar(fila.id, !fila.activo)}>{fila.activo ? 'Desactivar' : 'Reactivar'}</button></td>
-      </tr>)}</tbody>
-    </table></div> : <p className="fin-vacio">Todavía no hay gastos fijos registrados.</p>}
     <section className="fin-card">
       <h2>Registrar recibo</h2>
-      <p className="fin-nota-pie">Cada factura mensual de luz, agua o internet admite un registro por mes. Comida admite un total diario. La factura contabiliza el gasto contra cuentas por pagar; al registrar el pago se cancela la deuda contra caja.</p>
+      <p className="fin-nota-pie">Selecciona qué recibo es, escribe su importe y marca si ya se pagó. Puedes indicar también a quién se pagó.</p>
       {filas.some((fila) => fila.activo && ['mensual', 'diaria'].includes(fila.periodicidad)) ? <form className="fin-form" onSubmit={guardarRegistro}>
         <label>Gasto<select required value={formularioRegistro.gasto_fijo_id} onChange={(evento) => setFormularioRegistro({ ...formularioRegistro, gasto_fijo_id: evento.target.value })}>
+          <option value="">Selecciona el recibo</option>
           {filas.filter((fila) => fila.activo && ['mensual', 'diaria'].includes(fila.periodicidad)).map((fila) => (
             <option key={fila.id} value={fila.id}>{fila.descripcion} · {fila.periodicidad === 'diaria' ? 'diario' : 'mensual'}</option>
           ))}
         </select></label>
-        <label>Fecha<input type="date" required value={formularioRegistro.fecha} onChange={(evento) => setFormularioRegistro({ ...formularioRegistro, fecha: evento.target.value })} /></label>
-        <label>Importe de la factura (Q)<input required inputMode="decimal" value={formularioRegistro.monto} onChange={(evento) => setFormularioRegistro({ ...formularioRegistro, monto: evento.target.value })} placeholder="0.00" /></label>
+        <label>Importe del recibo (Q)<input required inputMode="decimal" value={formularioRegistro.monto} onChange={(evento) => setFormularioRegistro({ ...formularioRegistro, monto: evento.target.value })} placeholder="0.00" /></label>
         <label>Estado<select required value={formularioRegistro.estado} onChange={(evento) => setFormularioRegistro({ ...formularioRegistro, estado: evento.target.value as 'pendiente' | 'pagado' })}>
-          <option value="pendiente">Pendiente de pago</option>
           <option value="pagado">Pagado</option>
+          <option value="pendiente">Pendiente</option>
         </select></label>
-        {formularioRegistro.estado === 'pagado' ? <label>Fecha de pago<input type="date" required value={formularioRegistro.fecha_pago} onChange={(evento) => setFormularioRegistro({ ...formularioRegistro, fecha_pago: evento.target.value })} /></label> : null}
+        <label>Persona o proveedor (opcional)<input maxLength={150} value={formularioRegistro.pagado_a} onChange={(evento) => setFormularioRegistro({ ...formularioRegistro, pagado_a: evento.target.value })} placeholder="¿A quién se pagó?" /></label>
         <button className="fin-boton" type="submit" disabled={busy}>{busy ? 'Guardando…' : 'Registrar recibo'}</button>
       </form> : <p className="fin-vacio">Registra primero un gasto mensual o diario para anotar sus pagos.</p>}
-      {registros.some((registro) => registro.estado === 'pendiente') ? <form className="fin-form" onSubmit={pagarPendiente}>
-        <label>Recibo pendiente<select required value={formularioPago.registro_id} onChange={(evento) => setFormularioPago({ ...formularioPago, registro_id: evento.target.value })}>
-          {registros.filter((registro) => registro.estado === 'pendiente').map((registro) => (
-            <option key={registro.id} value={registro.id}>{registro.gasto_descripcion} · {registro.fecha} · {quetzal(registro.monto)}</option>
-          ))}
-        </select></label>
-        <label>Fecha de pago<input type="date" required value={formularioPago.fecha_pago} onChange={(evento) => setFormularioPago({ ...formularioPago, fecha_pago: evento.target.value })} /></label>
-        <button className="fin-boton" type="submit" disabled={busy}>{busy ? 'Guardando…' : 'Registrar pago'}</button>
-      </form> : null}
       {registros.length ? <div className="fin-tabla-wrap"><table className="fin-tabla">
-        <thead><tr><th>Fecha de factura</th><th>Gasto</th><th>Importe</th><th>Estado</th><th>Asiento de gasto</th><th>Fecha de pago</th><th>Asiento de pago</th></tr></thead>
+        <thead><tr><th>Fecha</th><th>Recibo</th><th>Importe</th><th>Pagado a</th><th>Estado</th><th>Acción</th></tr></thead>
         <tbody>{registros.map((registro) => <tr key={registro.id}>
           <td className="fin-mono">{registro.fecha}</td>
           <td>{registro.gasto_descripcion}</td>
           <td className="fin-mono">{quetzal(registro.monto)}</td>
+          <td>{registro.pagado_a || '—'}</td>
           <td>{registro.estado === 'pagado' ? 'Pagado' : 'Pendiente de pago'}</td>
-          <td className="fin-mono">#{registro.asiento_id}</td>
-          <td className="fin-mono">{registro.fecha_pago ?? '—'}</td>
-          <td className="fin-mono">{registro.asiento_pago_id ? `#${registro.asiento_pago_id}` : '—'}</td>
+          <td>{registro.estado === 'pendiente' ? <button className="fin-boton-secundario" type="button" disabled={busy} onClick={pagarPendiente(registro.id)}>Marcar pagado</button> : '—'}</td>
         </tr>)}</tbody>
       </table></div> : <p className="fin-vacio">Todavía no hay importes reales registrados.</p>}
+      <p className="fin-nota-pie">El gasto se registra al ingresar el recibo. Si queda pendiente, usa “Marcar pagado” cuando lo liquides.</p>
     </section>
-    <p className="fin-nota-pie">El monto de referencia no se contabiliza. La factura registra el gasto en su periodo; el pago posterior cancela la cuenta por pagar sin modificar el asiento original.</p>
   </div>;
 }

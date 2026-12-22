@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   balanceGeneralDesdeSaldos,
+  agruparDistribucionGastos,
   basesVigentesDesdeAsientos,
   compararGastosEsperados,
   elegirAsientoVigente,
@@ -93,6 +94,26 @@ test("el resumen agrupa costos por m?dulo para mostrar costos de instalaciones",
 test("el ahorro sugerido es cero cuando la utilidad neta es negativa", () => {
   const filas = [mayor("ingreso", 0, 100), mayor("gasto", 250, 0)];
   assert.equal(resumenDesdeMayor(filas, 20).ahorroSugerido, 0);
+});
+
+test("la gráfica de gastos calcula porcentajes por categoría o destinatario sin duplicar montos", () => {
+  const filas = [
+    { categoria: "Luz", pagadoA: "Proveedor A", monto: 75 },
+    { categoria: "luz", pagadoA: "Proveedor B", monto: 25 },
+    { categoria: "Comida", pagadoA: null, monto: 100 },
+    { categoria: "Otros costos", pagadoA: null, monto: -25 },
+  ];
+
+  assert.deepEqual(agruparDistribucionGastos(filas, "categoria"), [
+    { etiqueta: "Luz", monto: 100, porcentaje: 50 },
+    { etiqueta: "Comida", monto: 100, porcentaje: 50 },
+  ]);
+  assert.deepEqual(agruparDistribucionGastos(filas, "persona"), [
+    { etiqueta: "Sin destinatario", monto: 100, porcentaje: 50 },
+    { etiqueta: "Proveedor A", monto: 75, porcentaje: 37.5 },
+    { etiqueta: "Proveedor B", monto: 25, porcentaje: 12.5 },
+  ]);
+  assert.deepEqual(agruparDistribucionGastos([], "categoria"), []);
 });
 
 test("los vencimientos de gastos fijos se calculan por periodicidad", () => {
