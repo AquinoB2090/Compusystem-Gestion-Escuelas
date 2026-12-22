@@ -14,7 +14,6 @@ export interface GastoFijoRegistroFila {
   estado: 'pendiente' | 'pagado';
   fecha_pago: string | null;
   asiento_pago_id: number | null;
-  pagado_a: string | null;
   gasto_descripcion: string;
   periodicidad: string;
 }
@@ -28,7 +27,6 @@ export default function GastosFijosManager({ registrosIniciales, hoy }: {
     categoria: 'Luz' as CategoriaGastoFijo,
     monto: '',
     estado: 'pendiente' as 'pendiente' | 'pagado',
-    pagado_a: '',
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -86,7 +84,7 @@ export default function GastosFijosManager({ registrosIniciales, hoy }: {
     }), formularioRegistro.estado === 'pagado'
       ? 'Recibo registrado y pagado.'
       : 'Recibo registrado como pendiente y contabilizado contra cuentas por pagar.');
-    if (exito) setFormularioRegistro({ ...formularioRegistro, monto: '', pagado_a: '' });
+    if (exito) setFormularioRegistro({ ...formularioRegistro, monto: '' });
   }
 
   function pagarPendiente(id: number) {
@@ -121,16 +119,14 @@ export default function GastosFijosManager({ registrosIniciales, hoy }: {
           <option value="pagado">Pagado</option>
           <option value="pendiente">Pendiente</option>
         </select></label>
-        <label>Persona o proveedor (opcional)<input maxLength={150} value={formularioRegistro.pagado_a} onChange={(evento) => setFormularioRegistro({ ...formularioRegistro, pagado_a: evento.target.value })} placeholder="¿A quién se pagó?" /></label>
         <button className="fin-boton" type="submit" disabled={busy}>{busy ? 'Guardando…' : 'Registrar recibo'}</button>
       </form>
       {registros.length ? <div className="fin-tabla-wrap"><table className="fin-tabla">
-        <thead><tr><th>Fecha</th><th>Recibo</th><th>Importe</th><th>Pagado a</th><th>Estado</th><th>Acción</th></tr></thead>
+        <thead><tr><th>Fecha</th><th>Recibo</th><th>Importe</th><th>Estado</th><th>Acción</th></tr></thead>
         <tbody>{registros.map((registro) => <tr key={registro.id}>
           <td className="fin-mono">{registro.fecha}</td>
           <td>{registro.gasto_descripcion}</td>
           <td className="fin-mono">{quetzal(registro.monto)}</td>
-          <td>{registro.pagado_a || '—'}</td>
           <td>{registro.estado === 'pagado' ? 'Pagado' : 'Pendiente de pago'}</td>
           <td>{registro.estado === 'pendiente' ? <button className="fin-boton-secundario" type="button" disabled={busy} onClick={pagarPendiente(registro.id)}>Marcar pagado</button> : '—'}</td>
         </tr>)}</tbody>

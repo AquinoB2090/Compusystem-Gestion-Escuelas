@@ -14,10 +14,10 @@ export async function GET() {
   if ('error' in acceso) return acceso.error;
   const [recientes, pendientes] = await Promise.all([
     acceso.session.from('finanzas_gastos_fijos_registros')
-      .select('id,gasto_fijo_id,fecha,periodo,monto,asiento_id,estado,fecha_pago,asiento_pago_id,pagado_a,creado_en,finanzas_gastos_fijos(descripcion,periodicidad)')
+      .select('id,gasto_fijo_id,fecha,periodo,monto,asiento_id,estado,fecha_pago,asiento_pago_id,creado_en,finanzas_gastos_fijos(descripcion,periodicidad)')
       .order('fecha', { ascending: false }).order('id', { ascending: false }).limit(200),
     cargarPaginasFinanzas((desde, hasta) => acceso.session.from('finanzas_gastos_fijos_registros')
-      .select('id,gasto_fijo_id,fecha,periodo,monto,asiento_id,estado,fecha_pago,asiento_pago_id,pagado_a,creado_en,finanzas_gastos_fijos(descripcion,periodicidad)')
+      .select('id,gasto_fijo_id,fecha,periodo,monto,asiento_id,estado,fecha_pago,asiento_pago_id,creado_en,finanzas_gastos_fijos(descripcion,periodicidad)')
       .eq('estado', 'pendiente').order('fecha').order('id').range(desde, hasta)),
   ]);
   if (recientes.error || pendientes.error) {
@@ -39,7 +39,6 @@ export async function GET() {
       estado: fila.estado,
       fecha_pago: fila.fecha_pago,
       asiento_pago_id: fila.asiento_pago_id,
-      pagado_a: fila.pagado_a,
       creado_en: fila.creado_en,
       gasto_descripcion: String(gasto?.descripcion ?? ''),
       periodicidad: String(gasto?.periodicidad ?? ''),
