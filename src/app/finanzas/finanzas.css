@@ -1,0 +1,48 @@
+/* Estilos del módulo Finanzas (Fase 3). Reutiliza la estructura de Instalaciones. */
+.fin-main-inner{display:grid;gap:20px}
+.fin-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;flex-wrap:wrap}.fin-eyebrow{color:#607187;font-size:10px;font-weight:800;letter-spacing:1.2px}
+.fin-heading h1{margin:6px 0 4px;font-size:27px;letter-spacing:-.6px;color:#172333}
+.fin-heading p{margin:0;color:#64748b;font-size:12px;max-width:640px}
+.fin-rango{padding:8px 12px;border:1px solid #dfe5ed;border-radius:9px;background:#fff;color:#3c4b5e;font-size:11px;font-weight:700}
+.fin-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.fin-card{padding:18px;border:1px solid #e0e6ee;border-radius:14px;background:#fff;box-shadow:0 5px 18px #1b2c3d08}
+.fin-card h2{margin:0 0 12px;font-size:15px;color:#1c2c40}
+.fin-kpi{display:grid;gap:6px}
+.fin-kpi span{color:#6b7a8d;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.8px}
+.fin-kpi strong{font-size:23px;letter-spacing:-.5px;color:#1c2c40}
+.fin-kpi small{color:#7b8796;font-size:10px}
+.fin-kpi-ok strong{color:#176b58}
+.fin-kpi-alerta strong{color:#a3541d}
+.fin-modulo-lista{display:grid;gap:8px}
+.fin-modulo-lista div{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:#3c4b5e;border-bottom:1px dashed #edf0f4;padding-bottom:6px}
+.fin-modulo-lista div:last-child{border-bottom:0}
+.fin-form{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;align-items:flex-end;padding:16px;border:1px solid #e0e6ee;border-radius:12px;background:#fff}
+.fin-form label,.fin-forma label{display:grid;gap:5px;font-size:10px;font-weight:700;color:#52657c;text-transform:uppercase;letter-spacing:.6px}
+.fin-form input,.fin-form select,.fin-forma input,.fin-forma select{padding:9px 10px;border:1px solid #d5dce6;border-radius:8px;font-size:12px;background:#fff;color:#172333;width:100%}
+.fin-boton{padding:10px 14px;border:0;border-radius:8px;background:#2454ac;color:#fff;font-size:12px;font-weight:700;cursor:pointer}
+.fin-boton:disabled{opacity:.55;cursor:progress}
+.fin-boton-secundario{padding:7px 10px;border:1px solid #d5dce6;border-radius:7px;background:#fff;color:#3c4b5e;font-size:11px;font-weight:700;cursor:pointer}
+.fin-boton-secundario:disabled{opacity:.5;cursor:progress}
+.fin-aviso{padding:11px 13px;border-radius:8px;font-size:12px;line-height:1.5}
+.fin-error{background:#fff2f0;color:#aa3b32}
+.fin-nota{background:#f4f8ff;color:#2f4c86}
+.fin-vacio{padding:16px;border:1px dashed #d5dce6;border-radius:10px;color:#7b8796;font-size:12px;background:#fafbfd}
+.fin-tabla-wrap{overflow:auto;border:1px solid #e0e6ee;border-radius:12px;background:#fff}
+.fin-tabla{width:100%;border-collapse:collapse;font-size:12px;color:#22314a}
+.fin-tabla th{position:sticky;top:0;text-align:left;padding:10px;background:#f2f5f9;color:#52657c;font-size:10px;text-transform:uppercase;letter-spacing:.6px;white-space:nowrap}
+.fin-tabla td{padding:9px 10px;border-top:1px solid #eef1f5;vertical-align:top}
+.fin-tabla tfoot td{font-weight:800;background:#f7f9fc;color:#1c2c40}
+.fin-tabla .fin-mono{font-variant-numeric:tabular-nums;white-space:nowrap}
+.fin-partidas{display:grid;gap:3px;font-size:11px;color:#5a6a80}
+.fin-pestanas{display:flex;gap:8px;flex-wrap:wrap}
+.fin-pestana{padding:8px 12px;border:1px solid #d5dce6;border-radius:999px;background:#fff;color:#3c4b5e;font-size:11px;font-weight:700;cursor:pointer}
+.fin-input-real{width:120px;padding:6px 8px;border:1px solid #d5dce6;border-radius:7px;font-size:11px}
+.fin-pestana.active{background:#2454ac;border-color:#2454ac;color:#fff}
+.fin-controles{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
+.fin-nota-pie{color:#7b8796;font-size:10px;line-height:1.6}
+.fin-forma{display:grid;gap:12px;padding:16px;border:1px solid #e0e6ee;border-radius:12px;background:#fff}
+.fin-forma .fin-fila{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.fin-acciones{display:flex;gap:6px;flex-wrap:wrap}
+.fin-seccion{display:grid;gap:12px}
+@media(max-width:1100px){.fin-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.fin-form{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.fin-grid{grid-template-columns:1fr}.fin-form,.fin-forma .fin-fila{grid-template-columns:1fr}.fin-heading h1{font-size:23px}.fin-tabla th,.fin-tabla td{padding:8px}}
