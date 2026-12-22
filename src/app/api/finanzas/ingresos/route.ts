@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { fechaActualGuatemala, sincronizarIngresosPorRango, validarRango } from '@/lib/finanzasIngresos';
+import { sincronizarIngresosPorRango, validarRango } from '@/lib/finanzasIngresos';
 import { crearAdaptadorIngresosSupabase, type ClienteSupabaseFinanzas } from '@/lib/finanzasIngresosSupabase';
 
 // Sincronización manual por rango. Sin interfaz de Fase 3 y sin SQL externo a las RPC de Fase 1.
@@ -27,10 +27,12 @@ export async function POST(request: Request) {
 
   try {
     const adaptador = crearAdaptadorIngresosSupabase(supabase as unknown as ClienteSupabaseFinanzas);
+    // La reversión se fecha en `hasta` para mantenerse dentro del rango/periodo sincronizado.
+    // Si el periodo de `hasta` está cerrado, la RPC rechaza la operación y no se modifica nada.
     const resultado = await sincronizarIngresosPorRango(adaptador, {
       desde,
       hasta,
-      fechaReversion: fechaActualGuatemala(),
+      fechaReversion: hasta,
     });
     return NextResponse.json({ resultado });
   } catch (error) {

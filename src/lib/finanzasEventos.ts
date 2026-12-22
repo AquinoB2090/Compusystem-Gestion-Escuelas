@@ -15,10 +15,12 @@ export async function notificarIngresoFinanzas(
     await sincronizarIngresoPorEvento(adaptador, {
       modulo,
       id,
+      // La reversión se fecha hoy (Guatemala). Si el periodo actual está cerrado, la RPC rechaza
+      // y la operación original no se bloquea: queda pendiente de regularización manual admin.
       fechaReversion: fechaActualGuatemala(),
     });
     return null;
   } catch (error) {
-    return `Finanzas no pudo actualizar el asiento (${mensajeDe(error)}). Regulariza con la sincronización manual por rango.`;
+    return `Aviso de Finanzas (pendiente de regularización): no se actualizó el asiento automático (${mensajeDe(error)}). La operación original se guardó; un administrador puede regularizar con la sincronización manual por rango.`;
   }
 }

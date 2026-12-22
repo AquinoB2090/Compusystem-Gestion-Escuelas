@@ -233,7 +233,23 @@ export function crearAdaptadorIngresosSupabase(cliente: ClienteSupabaseFinanzas)
         p_origen_id: ingreso.origenId,
         p_partidas: partidas,
       });
-      lanzarSiError(respuesta);
+      if (respuesta.error) {
+        // Carrera/idempotencia: si otro proceso registró el mismo origen_id, reutilizarlo.
+        if (respuesta.error.code === '23505') {
+          const existente = await cliente.from('finanzas_asientos')
+            .select('id,estado')
+            .eq('origen_modulo', ingreso.origenModulo)
+            .eq('origen_id', ingreso.origenId)
+            .maybeSingle();
+          const fila = filaUnica(existente);
+          const asientoId = idPositivo(fila?.id);
+          if (asientoId !== null) {
+            if (texto(fila?.estado) !== 'contabilizado') await publicarAsiento(cliente, asientoId);
+            return asientoId;
+          }
+        }
+        lanzarSiError(respuesta);
+      }
       const asientoId = idPositivo(respuesta.data);
       if (asientoId === null) throw new Error('No se obtuvo el asiento registrado.');
       await publicarAsiento(cliente, asientoId);

@@ -34,11 +34,20 @@ No se separa IVA. Ninguna de las tres fuentes de cobro expone base imponible, po
 ## Idempotencia, cambios y cancelaciones
 
 - El identificador lógico es `(origen_modulo, origen_id)`. El identificador versionado es `<origen_base>:v<n>:<firma>`, donde la firma resume base, fecha, importe y descripción.
+- La firma usa FNV-1a de 64 bits (16 hex) para reducir riesgo de colisión; se mantiene compatibilidad de lectura con versiones previas de 8 hex. Riesgo residual: colisión teórica extremadamente improbable. No se usa comparación exacta por contenido porque el asiento original es inmutable y la RPC solo expone `origen_id`.
 - Si el origen no cambia, una segunda ejecución detecta el asiento contabilizado vigente y lo omite: no crea duplicados.
 - Si cambia fecha, importe o descripción, se revierte el asiento vigente con `finanzas_revertir_asiento` y se registra una nueva versión. La reversión queda como asiento `manual` con `origen_id = 'reversa:<asiento_id>'`.
 - Si la fuente desaparece o deja de aplicar (por ejemplo, venta `anulada`, salida que deja de estar `finalizada` con cobro, o liquidación eliminada), se revierte el asiento vigente y no se crea uno nuevo.
 - Nunca se edita ni se elimina un asiento contabilizado ni sus partidas. Las reversiones se detectan tanto por `reversa_de_id` como por el origen manual `reversa:<id>`.
 - Si un asiento quedó en borrador por una publicación incompleta, la siguiente sincronización lo publica en lugar de crear un duplicado.
+- Si dos ejecuciones chocan por unicidad (`23505`), el adaptador trata el conflicto como idempotente: reutiliza el asiento existente y lo publica solo si quedó en borrador.
+
+## Reversiones y periodos (M1)
+
+- `finanzas_revertir_asiento` exige periodo abierto en la fecha de reversión. La reversión no modifica el asiento original: crea una contrapartida en borrador y la publica dentro de la misma transacción de la RPC.
+- **Sincronización manual por rango** (`POST /api/finanzas/ingresos`): la fecha de reversión usada es `hasta` del rango. Así la reversión queda dentro del rango/periodo que el administrador está regularizando. Si el periodo de `hasta` está cerrado, la RPC rechaza la operación y no se modifica nada; el endpoint responde error para que administración abra el periodo correspondiente o elija un rango válido.
+- **Evento automático**: la fecha de reversión es la fecha actual de Guatemala. Si el periodo actual está cerrado, la RPC rechaza la reversión/registro; la operación operativa original **no se bloquea** y la UI/API devuelve un aviso de regularización pendiente para que un administrador ejecute la sincronización manual cuando el periodo esté habilitado.
+- No se fuerza fecha alternativa ni se crea asiento en periodo cerrado.
 
 ## Disparadores implementados
 
@@ -49,13 +58,15 @@ Se llama al servicio desde los puntos de escritura existentes, sin agregar trigg
 - `src/app/api/libreria/route.ts`: registro de venta y anulación de venta.
 - `src/app/instalaciones/salidas/salidas-manager.tsx`: finalización y cobro de salidas.
 
-Los eventos son best-effort: si la operación financiera falla, la operación originaria continúa y se muestra un aviso para regularizar con sincronización manual. Las RPC de Fase 1 requieren administración activa; un usuario `ventas` que registre una venta no podrá contabilizarla y deberá intervenir un administrador.
+Los eventos son best-effort: si la operación financiera falla, la operación originaria continúa y se muestra un **aviso de Finanzas pendiente de regularización** (no un error fatal de la operación original). El mensaje indica que la operación original se guardó y que un administrador puede regularizar con la sincronización manual por rango.
+
+Limitación operativa conocida (M2): las RPC de Fase 1 requieren administración activa. Un usuario con rol `ventas` puede completar la operación operativa (por ejemplo registrar venta), pero el asiento automático no se contabilizará y verá el aviso de regularización. La sincronización manual admin por rango (`POST /api/finanzas/ingresos`) permite regularizar esos casos.
 
 La sincronización manual por rango queda en `POST /api/finanzas/ingresos` con cuerpo `{ "desde": "AAAA-MM-DD", "hasta": "AAAA-MM-DD" }`. Valida el rango, exige sesión de administración activa y usa únicamente las RPC de Fase 1. El rango se aplica por fecha de la fuente y también reconsidera asientos ya contabilizados dentro del rango para detectar bajas o anulaciones.
 
 ## Pruebas y verificación
 
-Las pruebas usan adaptadores simulados, sin Supabase, SQL ni datos de producción. Cubren los tres módulos, doble ejecución sin duplicados, anulación de Librería con reversión trazable, cambio de importe con nueva versión, eliminación de liquidación, salida de Instalaciones solo cuando está finalizada con cobro, exclusión de Taller y validación de rango.
+Las pruebas usan adaptadores simulados, sin Supabase, SQL ni datos de producción. Cubren los tres módulos, doble ejecución sin duplicados, anulación de Librería con reversión trazable, cambio de importe con nueva versión, cambio solo de fecha/descripción, eliminación de liquidación, anulación de Librería por evento, salida de Instalaciones solo cuando está finalizada con cobro, exclusión de Taller, validación de rango, ventana semiabierta Guatemala para ventas/salidas (incluye último día local) y tratamiento idempotente de conflicto `23505`.
 
 Comandos ejecutados en la rama:
 
@@ -66,5 +77,6 @@ Comandos ejecutados en la rama:
 ## Pendiente
 
 - Validación por contador colegiado del plan de cuentas (`1.01` / `4.01`) y del tratamiento de IVA/ISR antes de cualquier uso fiscal real.
-- Definir el procedimiento oficial para periodos abiertos y el manejo de cobros encuadrados en periodos cerrados.
+- Definir el procedimiento oficial para periodos abiertos/cerrados y la regularización cuando un evento cae en periodo cerrado o lo ejecuta un rol sin permiso de contabilización.
+- B4 (nota operacional): la migración de Fase 1 no es re-ejecutable tal cual; antes de reejecutarla debe aplicarse el rollback correspondiente en un entorno controlado.
 - No se migraron ni contabilizaron datos históricos: cualquier regularización debe ejecutarse de forma explícita con el endpoint de sincronización manual por un administrador.

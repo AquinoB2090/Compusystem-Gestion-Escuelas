@@ -96,3 +96,42 @@ test("ventas mantiene ventana semiabierta por creado_en en horario Guatemala", a
   assert.deepEqual(consultas.libreria_ventas.llamadas.gte, ["creado_en", "2026-12-01T00:00:00-06:00"]);
   assert.deepEqual(consultas.libreria_ventas.llamadas.lt, ["creado_en", "2026-12-22T00:00:00-06:00"]);
 });
+
+test("registrar trata 23505 como idempotente y reutiliza el asiento existente", async () => {
+  let registrarLlamadas = 0;
+  const cliente = {
+    from(tabla: string) {
+      if (tabla === "finanzas_asientos") {
+        return crearConsulta({ data: { id: 77, estado: "contabilizado" }, error: null });
+      }
+      return crearConsulta({ data: [], error: null });
+    },
+    async rpc(funcion: string) {
+      if (funcion === "finanzas_registrar_asiento") {
+        registrarLlamadas += 1;
+        return { data: null, error: { message: "duplicate key", code: "23505" } };
+      }
+      return { data: null, error: null };
+    },
+  };
+
+  const adaptador = crearAdaptadorIngresosSupabase(cliente as any);
+  const id = await adaptador.registrar({
+    origenModulo: "escuelas",
+    origenBase: "escuelas:liquidacion:1",
+    origenId: "escuelas:liquidacion:1:v1:abc",
+    fecha: "2026-12-21",
+    descripcion: "Cobro",
+    monto: 10,
+    moneda: "GTQ",
+    tratamientoIva: "no-separable",
+    version: 1,
+    partidas: [
+      { cuentaCodigo: "1.01", descripcion: "Cobro recibido", debe: 10, haber: 0 },
+      { cuentaCodigo: "4.01", descripcion: "Cobro", debe: 0, haber: 10 },
+    ],
+  }, { "1.01": 101, "4.01": 401 });
+
+  assert.equal(id, 77);
+  assert.equal(registrarLlamadas, 1);
+});
