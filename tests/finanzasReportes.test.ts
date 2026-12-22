@@ -17,7 +17,7 @@ import {
   utilidadAcumuladaDesdeSaldos,
 } from "../src/lib/finanzasReportes";
 import { cargarPaginasFinanzas } from "../src/lib/finanzasPaginacion";
-import { periodoGastoFijo } from "../src/lib/finanzasGastosFijos";
+import { periodoGastoFijo, periodicidadCategoriaGasto } from "../src/lib/finanzasGastosFijos";
 
 const mayor = (tipo: string, debe: number, haber: number, origen = "libreria") => ({
   fecha: "2027-01-15", descripcion: "Prueba", origen_modulo: origen, origen_id: "x",
@@ -132,6 +132,12 @@ test("los gastos variables agrupan facturas por mes y comida por día", () => {
   assert.equal(periodoGastoFijo("diaria", "2027-01-18"), "2027-01-18");
   assert.equal(periodoGastoFijo("semanal", "2027-01-18"), null);
   assert.equal(periodoGastoFijo("diaria", "2027-02-30"), null);
+});
+
+test("las categorías de recibos asignan periodicidad mensual o diaria", () => {
+  assert.equal(periodicidadCategoriaGasto("Luz"), "mensual");
+  assert.equal(periodicidadCategoriaGasto("Comida"), "diaria");
+  assert.equal(periodicidadCategoriaGasto("Otro"), null);
 });
 
 test("la comparación de gastos esperados contrasta presupuesto contra real", () => {

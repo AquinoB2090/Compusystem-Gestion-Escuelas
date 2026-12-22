@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { autorizarFinanzas, idFin, montoFin, textoFin } from '@/lib/finanzasAcceso';
 import { esISODate } from '@/lib/finanzasIngresos';
-import { periodoGastoFijo } from '@/lib/finanzasGastosFijos';
+import { periodicidadCategoriaGasto, periodoGastoFijo } from '@/lib/finanzasGastosFijos';
 import { cargarPaginasFinanzas } from '@/lib/finanzasPaginacion';
 
 function relacion(valor: unknown): Record<string, unknown> | null {
@@ -52,48 +52,43 @@ export async function POST(request: Request) {
   const acceso = await autorizarFinanzas();
   if ('error' in acceso) return acceso.error;
   const cuerpo = await request.json().catch(() => null);
-  const gastoFijoId = idFin(cuerpo?.gasto_fijo_id);
+  const categoria = textoFin(cuerpo?.categoria, 50);
   const fecha = cuerpo?.fecha;
   const monto = montoFin(cuerpo?.monto);
   const estado = cuerpo?.estado === undefined ? 'pagado' : cuerpo.estado;
   const fechaPago = estado === 'pagado' ? (cuerpo?.fecha_pago || fecha) : null;
   const pagadoA = textoFin(cuerpo?.pagado_a, 150) || null;
+  const periodicidad = periodicidadCategoriaGasto(categoria);
   if (
-    gastoFijoId === null
+    !periodicidad
     || !esISODate(fecha)
     || monto === null
     || !['pendiente', 'pagado'].includes(estado)
     || (fechaPago !== null && !periodoGastoFijo('mensual', fechaPago))
     || (estado === 'pagado' && fechaPago === null)
   ) {
-    return NextResponse.json({ error: 'Selecciona el gasto, fecha de factura, monto positivo y estado; si está pagado, indica la fecha de pago.' }, { status: 400 });
+    return NextResponse.json({ error: 'Selecciona el tipo de recibo, monto positivo y estado de pago.' }, { status: 400 });
   }
-
-  const { data: gasto, error: errorGasto } = await acceso.session.from('finanzas_gastos_fijos')
-    .select('id,descripcion,periodicidad,activo').eq('id', gastoFijoId).maybeSingle();
-  if (errorGasto || !gasto || !gasto.activo) {
-    return NextResponse.json({ error: errorGasto?.message ?? 'El gasto fijo no existe o está inactivo.' }, { status: 404 });
-  }
-  const periodo = periodoGastoFijo(gasto.periodicidad, fecha);
+  const periodo = periodoGastoFijo(periodicidad, fecha);
   if (!periodo) {
-    return NextResponse.json({ error: 'Solo se pueden registrar importes para gastos mensuales o diarios.' }, { status: 400 });
+    return NextResponse.json({ error: 'Selecciona una categoría de gasto válida.' }, { status: 400 });
   }
 
-  const { data, error } = await acceso.session.rpc('finanzas_registrar_gasto_fijo_variable_estado_con_beneficiario', {
-    p_gasto_fijo_id: gastoFijoId,
+  const { data, error } = await acceso.session.rpc('finanzas_registrar_recibo_gasto_fijo', {
+    p_categoria: categoria,
     p_fecha: fecha,
-    p_periodo: periodo,
     p_monto: monto,
     p_estado: estado,
     p_fecha_pago: fechaPago,
     p_pagado_a: pagadoA,
+    p_periodo: periodo,
   });
   if (error) {
     const duplicado = error.code === '23505';
-    const periodoEtiqueta = gasto.periodicidad === 'diaria' ? 'ese día' : 'ese mes';
+    const periodoEtiqueta = periodicidad === 'diaria' ? 'ese día' : 'ese mes';
     return NextResponse.json({
       error: duplicado
-        ? `Ya hay un gasto de ${gasto.descripcion} registrado para ${periodoEtiqueta}. Los asientos contabilizados no se editan; corrige el importe mediante una reversión.`
+        ? `Ya hay un recibo de ${categoria} registrado para ${periodoEtiqueta}. Los asientos contabilizados no se editan; corrige el importe mediante una reversión.`
         : error.message || 'No se pudo contabilizar el gasto.',
     }, { status: duplicado ? 409 : 400 });
   }

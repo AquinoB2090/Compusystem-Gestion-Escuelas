@@ -136,9 +136,6 @@
 .fin-gastos-leyenda-nombre{overflow-wrap:anywhere;color:var(--fin-ink)}
 .fin-gastos-leyenda strong{font-variant-numeric:tabular-nums;color:var(--fin-ink)}
 .fin-gastos-leyenda small{grid-column:2/4;color:var(--fin-muted);font-variant-numeric:tabular-nums}
-.fin-gastos-config{padding:14px 16px;border:1px solid var(--fin-line);border-radius:var(--fin-radius);background:var(--fin-surface);box-shadow:var(--fin-shadow)}
-.fin-gastos-config summary{cursor:pointer;color:var(--fin-ink);font-size:13px;font-weight:700}
-.fin-gastos-config[open]{display:grid;gap:12px}
 
 /* Clases compartidas por subpáginas (Contabilidad, Costos, Otros ingresos, Gastos) */
 .fin-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;flex-wrap:wrap}
