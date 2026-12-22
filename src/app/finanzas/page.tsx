@@ -15,28 +15,13 @@ import {
 import DashboardMovimientos, { type FilaMovimientoDashboard } from './dashboard-movimientos';
 import DashboardSyncBanner from './dashboard-sync-banner';
 import PanelAhorro from './panel-ahorro';
+import { cargarPaginasFinanzas } from '@/lib/finanzasPaginacion';
 
 export const dynamic = 'force-dynamic';
 
-const COLUMNAS_MAYOR = 'asiento_id,fecha,descripcion,origen_modulo,origen_id,cuenta_codigo,cuenta_nombre,tipo,debe,haber';
-const TAMANO_PAGINA = 1000;
+const COLUMNAS_MAYOR = 'asiento_id,fecha,descripcion,origen_modulo,origen_id,partida_id,cuenta_codigo,cuenta_nombre,tipo,debe,haber';
 
 type Fila = Record<string, unknown>;
-type ResultadoPaginas = { filas: Fila[]; error: { message: string } | null };
-
-async function cargarPaginas(
-  construir: (desde: number, hasta: number) => PromiseLike<{ data: Fila[] | null; error: { message: string } | null }>,
-): Promise<ResultadoPaginas> {
-  const filas: Fila[] = [];
-  for (let desde = 0; desde < 100_000; desde += TAMANO_PAGINA) {
-    const respuesta = await construir(desde, desde + TAMANO_PAGINA - 1);
-    if (respuesta.error) return { filas: [], error: respuesta.error };
-    const pagina = respuesta.data ?? [];
-    filas.push(...pagina);
-    if (pagina.length < TAMANO_PAGINA) return { filas, error: null };
-  }
-  return { filas: [], error: { message: 'El rango contiene demasiados registros para resumir.' } };
-}
 
 function diaSiguiente(fecha: string): string {
   const valor = new Date(`${fecha}T00:00:00.000Z`);
@@ -157,35 +142,35 @@ export default async function FinanzasResumenPage({ searchParams }: { searchPara
     costosManualesRes,
     tallerEntregadasRes,
   ] = await Promise.all([
-    cargarPaginas((offset, limite) => supabase.from('finanzas_libro_mayor')
+    cargarPaginasFinanzas((offset, limite) => supabase.from('finanzas_libro_mayor')
       .select(COLUMNAS_MAYOR).gte('fecha', desde).lte('fecha', hasta).order('fecha').order('asiento_id').order('partida_id').range(offset, limite)),
-    cargarPaginas((offset, limite) => supabase.from('finanzas_asientos')
+    cargarPaginasFinanzas((offset, limite) => supabase.from('finanzas_asientos')
       .select('id,fecha,origen_modulo,origen_id,estado,reversa_de_id').order('id').range(offset, limite)),
     supabase.from('finanzas_periodos').select('id,tipo,fecha_inicio,fecha_fin,estado').order('fecha_inicio', { ascending: false }).limit(60),
     supabase.from('finanzas_configuracion').select('porcentaje_ahorro,marco_contable,moneda').eq('id', true).maybeSingle(),
     supabase.from('finanzas_ahorros_apartados').select('id,fecha,monto,descripcion').order('fecha', { ascending: false }).limit(6),
     supabase.from('finanzas_gastos_fijos').select('id,descripcion,periodicidad,monto,dia_pago,activo,creado_en').eq('activo', true).order('creado_en').limit(50),
-    cargarPaginas((offset, limite) => supabase.from('consumos')
+    cargarPaginasFinanzas((offset, limite) => supabase.from('consumos')
       .select('id,fecha,catedratico,descripcion,monto,anulado').gte('fecha', desde).lte('fecha', hasta).order('id').range(offset, limite)),
-    cargarPaginas((offset, limite) => supabase.from('liquidaciones_clientes')
+    cargarPaginasFinanzas((offset, limite) => supabase.from('liquidaciones_clientes')
       .select('id,fecha,cliente_id,descripcion,monto').gte('fecha', desde).lte('fecha', hasta).order('id').range(offset, limite)),
-    cargarPaginas((offset, limite) => supabase.from('libreria_ventas')
+    cargarPaginasFinanzas((offset, limite) => supabase.from('libreria_ventas')
       .select('id,numero,total,estado,creado_en,notas').gte('creado_en', inicio).lt('creado_en', fin).order('id').range(offset, limite)),
-    cargarPaginas((offset, limite) => supabase.from('instalaciones_salidas')
+    cargarPaginasFinanzas((offset, limite) => supabase.from('instalaciones_salidas')
       .select('id,numero,nombre_cliente,lugar,descripcion_solicitud,fecha_inicio,fecha_fin,estado,cobrado,invertido,descuento_factura,ganancia').order('id', { ascending: false }).range(offset, limite)),
-    cargarPaginas((offset, limite) => supabase.from('finanzas_ingresos_manuales')
+    cargarPaginasFinanzas((offset, limite) => supabase.from('finanzas_ingresos_manuales')
       .select('id,fecha,descripcion,monto,asiento_id').gte('fecha', desde).lte('fecha', hasta).order('id', { ascending: false }).range(offset, limite)),
-    cargarPaginas((offset, limite) => supabase.from('finanzas_costos')
+    cargarPaginasFinanzas((offset, limite) => supabase.from('finanzas_costos')
       .select('id,fecha,descripcion,monto,asiento_id').gte('fecha', desde).lte('fecha', hasta).order('id', { ascending: false }).range(offset, limite)),
-    cargarPaginas((offset, limite) => supabase.from('taller_ordenes')
+    cargarPaginasFinanzas((offset, limite) => supabase.from('taller_ordenes')
       .select('id,numero,monto_cobrado,entregado_en').eq('estado', 'entregado').gte('entregado_en', inicio).lt('entregado_en', fin).order('id').range(offset, limite)),
   ]);
 
   const errorCritico = mayorRes.error || asientosRes.error || periodosRes.error || configRes.error;
   const errorFuentes = consumosRes.error || liquidacionesRes.error || ventasRes.error || salidasTodasRes.error || otrosIngresosRes.error || costosManualesRes.error;
 
-  const filasMayor = mayorRes.filas as unknown as FilaMayorContable[];
-  const asientos = asientosRes.filas as Array<{ id: number; fecha: string; origen_modulo: string; origen_id: string; estado: string; reversa_de_id: number | null }>;
+  const filasMayor = mayorRes.data as unknown as FilaMayorContable[];
+  const asientos = asientosRes.data as Array<{ id: number; fecha: string; origen_modulo: string; origen_id: string; estado: string; reversa_de_id: number | null }>;
   const basesVigentes = basesVigentesDesdeAsientos(asientos);
   const periodos = (periodosRes.data ?? []) as Array<{ id: number; tipo: string; fecha_inicio: string; fecha_fin: string; estado: string }>;
   const periodoAbierto = rangoCubiertoPorPeriodosAbiertos(desde, hasta, periodos);
@@ -195,7 +180,7 @@ export default async function FinanzasResumenPage({ searchParams }: { searchPara
   const ingresoLibroPorModulo = new Map(resumenLibro.ingresosPorModulo.map((item) => [item.modulo, item.monto]));
   const costoLibroPorModulo = new Map(resumenLibro.costosPorModulo.map((item) => [item.modulo, item.monto]));
 
-  const salidasTodas = salidasTodasRes.filas;
+  const salidasTodas = salidasTodasRes.data;
   const salidasFinalizadasTodas = salidasTodas.filter((fila) => fila.estado === 'finalizada');
   const salidasActivasCount = salidasTodas.filter((fila) => fila.estado === 'activa').length;
   const salidasPendientesCobroCount = salidasTodas.filter((fila) => fila.estado === 'pendiente_cobro').length;
@@ -216,10 +201,10 @@ export default async function FinanzasResumenPage({ searchParams }: { searchPara
   );
 
   // Escuelas (consumos operativos) & Clientes individuales (liquidaciones que sí son ingreso de caja)
-  const consumosVigentes = consumosRes.filas.filter((fila) => fila.anulado !== true);
+  const consumosVigentes = consumosRes.data.filter((fila) => fila.anulado !== true);
   const consumosEscolaresTotal = sumar(consumosVigentes, 'monto');
 
-  const liquidaciones = liquidacionesRes.filas;
+  const liquidaciones = liquidacionesRes.data;
   const liquidacionesTotal = sumar(liquidaciones, 'monto');
   let liqPendientes = 0;
   let liqPendienteMonto = 0;
@@ -232,7 +217,7 @@ export default async function FinanzasResumenPage({ searchParams }: { searchPara
   }
 
   // Librería
-  const ventasActivas = ventasRes.filas.filter((fila) => fila.estado === 'activa');
+  const ventasActivas = ventasRes.data.filter((fila) => fila.estado === 'activa');
   const ventasLibreriaTotal = sumar(ventasActivas, 'total');
   let ventasPendientes = 0;
   let ventasPendienteMonto = 0;
@@ -245,12 +230,12 @@ export default async function FinanzasResumenPage({ searchParams }: { searchPara
   }
 
   // Manuales
-  const otrosIngresosTotal = sumar(otrosIngresosRes.filas, 'monto');
-  const costosManualesTotal = sumar(costosManualesRes.filas, 'monto');
+  const otrosIngresosTotal = sumar(otrosIngresosRes.data, 'monto');
+  const costosManualesTotal = sumar(costosManualesRes.data, 'monto');
 
   // Taller (SOLO nota informativa externa; no entra en totales ni contabilidad de Finanzas)
-  const tallerPeriodoTotal = tallerEntregadasRes.error ? 0 : sumar(tallerEntregadasRes.filas, 'monto_cobrado');
-  const tallerPeriodoCount = tallerEntregadasRes.error ? 0 : tallerEntregadasRes.filas.length;
+  const tallerPeriodoTotal = tallerEntregadasRes.error ? 0 : sumar(tallerEntregadasRes.data, 'monto_cobrado');
+  const tallerPeriodoCount = tallerEntregadasRes.error ? 0 : tallerEntregadasRes.data.length;
 
   // Totales ejecutivos del periodo
   const totalCobradoPeriodo = Math.round((liquidacionesTotal + ventasLibreriaTotal + instalacionesPeriodo.cobrado + otrosIngresosTotal) * 100) / 100;
@@ -329,7 +314,7 @@ export default async function FinanzasResumenPage({ searchParams }: { searchPara
         asientoId,
       };
     }),
-    ...consumosRes.filas.map((fila) => ({
+    ...consumosRes.data.map((fila) => ({
       clave: `cons-${fila.id}`,
       fechaOrden: fechaISOGuatemala(fila.fecha) ?? '',
       fecha: fechaCorta(fila.fecha),
@@ -345,7 +330,7 @@ export default async function FinanzasResumenPage({ searchParams }: { searchPara
       estadoLibro: fila.anulado === true ? ('anulado' as const) : ('operativo' as const),
       asientoId: null,
     })),
-    ...ventasRes.filas.map((fila) => {
+    ...ventasRes.data.map((fila) => {
       const id = Number(fila.id);
       const monto = numero(fila.total as number | string | null | undefined);
       const anulada = fila.estado !== 'activa';
@@ -367,7 +352,7 @@ export default async function FinanzasResumenPage({ searchParams }: { searchPara
         asientoId,
       };
     }),
-    ...otrosIngresosRes.filas.map((fila) => ({
+    ...otrosIngresosRes.data.map((fila) => ({
       clave: `ing-manual-${fila.id}`,
       fechaOrden: fechaISOGuatemala(fila.fecha) ?? '',
       fecha: fechaCorta(fila.fecha),
@@ -383,7 +368,7 @@ export default async function FinanzasResumenPage({ searchParams }: { searchPara
       estadoLibro: fila.asiento_id ? ('contabilizado' as const) : ('pendiente' as const),
       asientoId: fila.asiento_id ? Number(fila.asiento_id) : null,
     })),
-    ...costosManualesRes.filas.map((fila) => ({
+    ...costosManualesRes.data.map((fila) => ({
       clave: `costo-manual-${fila.id}`,
       fechaOrden: fechaISOGuatemala(fila.fecha) ?? '',
       fecha: fechaCorta(fila.fecha),

@@ -15,6 +15,7 @@ import {
   resumirInstalaciones,
   utilidadAcumuladaDesdeSaldos,
 } from "../src/lib/finanzasReportes";
+import { cargarPaginasFinanzas } from "../src/lib/finanzasPaginacion";
 
 const mayor = (tipo: string, debe: number, haber: number, origen = "libreria") => ({
   fecha: "2027-01-15", descripcion: "Prueba", origen_modulo: origen, origen_id: "x",
@@ -192,4 +193,22 @@ test("utilidadAcumuladaDesdeSaldos cuadra el balance general multiperiodo", () =
   const balance = balanceGeneralDesdeSaldos(saldos, utilidad);
   assert.equal(balance.cuadra, true);
   assert.equal(balance.diferencia, 0);
+});
+
+test("la paginación contable reúne todas las partidas y conserva el rango completo", async () => {
+  const rangos: Array<[number, number]> = [];
+  const resultado = await cargarPaginasFinanzas((desde, hasta) => {
+    rangos.push([desde, hasta]);
+    const total = 1005;
+    const data = Array.from({ length: Math.max(0, Math.min(hasta + 1, total) - desde) }, (_, indice) => ({
+      partida_id: desde + indice + 1,
+    }));
+    return Promise.resolve({ data, error: null });
+  });
+
+  assert.equal(resultado.error, null);
+  assert.equal(resultado.data.length, 1005);
+  assert.equal(resultado.data[0].partida_id, 1);
+  assert.equal(resultado.data[1004].partida_id, 1005);
+  assert.deepEqual(rangos, [[0, 999], [1000, 1999]]);
 });
