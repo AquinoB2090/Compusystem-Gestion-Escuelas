@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { requireInstallationRole } from './access';
+import { modulosPorRol } from '@/lib/modulos';
 import InstallationNavigation from './InstallationNavigation';
 import ActionAlarm from './ActionAlarm';
 import ModuleNavbar from '../ui/ModuleNavbar';
@@ -13,7 +14,7 @@ export default async function InstalacionesLayout({ children }: Readonly<{ child
     <ActionAlarm />
     <InstallationNavigation role={profile.rol} name={profile.nombre} />
     <main className="installation-main">
-      <ModuleNavbar active="instalaciones" available={profile.rol === 'admin' ? ['escuela', 'instalaciones', 'taller', 'libreria', 'control'] : ['instalaciones', 'taller', 'libreria']} />
+      <ModuleNavbar active="instalaciones" available={modulosPorRol(profile.rol)} />
       <div className="installation-main-inner">{children}</div>
     </main>
   </div>;

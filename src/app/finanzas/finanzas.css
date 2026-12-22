@@ -62,4 +62,7 @@
 .finanzas-app :is(button,a,input,select):focus-visible{outline:3px solid #e8b94f;outline-offset:2px}
 .finanzas-app .fin-pestana.active{background:var(--fin-teal);border-color:var(--fin-teal)}
 .finanzas-app .fin-tabla th{background:#e8f1f0;color:#24485a}
+.finanzas-app .module-navbar-link.active{background:var(--fin-teal);border-color:var(--fin-teal);color:#fff}
+.finanzas-app .module-navbar-link.active .module-navbar-icon{background:#ffffff30;color:#fff}
+.finanzas-app .module-navbar-link:hover{background:#123247;color:#fff}
 @media(max-width:760px){.finanzas-app .installation-main-inner{padding:14px}.finanzas-app .fin-heading{align-items:stretch}.finanzas-app .fin-controles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}.finanzas-app .fin-controles label{min-width:0}.finanzas-app .fin-controles button{grid-column:1/-1;min-height:44px}.finanzas-app .fin-form{grid-template-columns:1fr}.finanzas-app .fin-card{padding:15px}.finanzas-app .fin-kpi strong{font-size:clamp(19px,6vw,23px)}.finanzas-app .fin-acciones{min-width:180px}}

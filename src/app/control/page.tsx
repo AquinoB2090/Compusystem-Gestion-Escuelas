@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ModuleNavbar from '../ui/ModuleNavbar';
+import { modulosPorRol } from '@/lib/modulos';
 import { createClient } from '@/lib/supabase/server';
 import './control.css';
 
@@ -64,7 +65,7 @@ export default async function ControlPage() {
   const pendingClientDebt = [...clientDebtById.values()].reduce((total, balance) => total + Math.max(0, balance), 0);
 
   return <div className="control-app">
-    <ModuleNavbar active="control" available={['escuela', 'instalaciones', 'taller', 'libreria', 'control', 'finanzas']} />
+    <ModuleNavbar active="control" available={modulosPorRol('admin')} />
     <main className="control-main">
       <header className="control-heading">
         <div><span className="control-eyebrow">CENTRO DE MONITOREO</span><h1>Control general</h1><p>Resumen operativo de los tres módulos de Compusystem.</p></div>
