@@ -252,7 +252,7 @@ export function crearAdaptadorIngresosSupabase(cliente: ClienteSupabaseFinanzas)
       }
       const asientoId = idPositivo(respuesta.data);
       if (asientoId === null) throw new Error('No se obtuvo el asiento registrado.');
-      await publicarAsiento(cliente, asientoId);
+      // finanzas_registrar_asiento publica el asiento atómicamente dentro de la RPC.
       return asientoId;
     },
 
