@@ -48,6 +48,16 @@ test("la migración de fondos agrega clasificación preservando apartados existe
   assert.doesNotMatch(migration, /update public\.finanzas_ahorros_apartados/i);
 });
 
+test("la migración de recibos añade consumo y ubicación sin modificar historiales previos", () => {
+  const migration = readFileSync("supabase/migrations/20261222190000_finanzas_recibos_consumo_ubicacion.sql", "utf8");
+  const rollback = readFileSync("supabase/migrations/20261222190000_finanzas_recibos_consumo_ubicacion.rollback.sql", "utf8");
+  assert.match(migration, /add column consumo numeric\(14,3\)/);
+  assert.match(migration, /add column ubicacion text/);
+  assert.match(migration, /finanzas_registrar_recibo_gasto_fijo_detalle/);
+  assert.match(rollback, /where consumo is not null or ubicacion is not null/);
+  assert.match(rollback, /raise exception/);
+});
+
 test("el trigger de Finanzas separa los registros de asientos y partidas", () => {
   const migration = readFileSync("supabase/migrations/20261222130000_finanzas_triggers_seguras.sql", "utf8");
   assert.match(migration, /if tg_table_name='finanzas_asientos' then\s+if tg_op<>'INSERT' then\s+if old\.estado='contabilizado'/);

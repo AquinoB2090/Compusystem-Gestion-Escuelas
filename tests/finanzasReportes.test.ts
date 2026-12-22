@@ -18,7 +18,12 @@ import {
   utilidadAcumuladaDesdeSaldos,
 } from "../src/lib/finanzasReportes";
 import { cargarPaginasFinanzas } from "../src/lib/finanzasPaginacion";
-import { periodoGastoFijo, periodicidadCategoriaGasto } from "../src/lib/finanzasGastosFijos";
+import {
+  periodoGastoFijo,
+  periodicidadCategoriaGasto,
+  requiereConsumoCategoriaGasto,
+  requiereUbicacionCategoriaGasto,
+} from "../src/lib/finanzasGastosFijos";
 
 const mayor = (tipo: string, debe: number, haber: number, origen = "libreria") => ({
   fecha: "2027-01-15", descripcion: "Prueba", origen_modulo: origen, origen_id: "x",
@@ -142,6 +147,13 @@ test("las categorías de recibos asignan periodicidad mensual o diaria", () => {
   assert.equal(periodicidadCategoriaGasto("Luz"), "mensual");
   assert.equal(periodicidadCategoriaGasto("Comida"), "diaria");
   assert.equal(periodicidadCategoriaGasto("Otro"), null);
+  assert.equal(requiereConsumoCategoriaGasto("Luz"), true);
+  assert.equal(requiereConsumoCategoriaGasto("Agua"), true);
+  assert.equal(requiereConsumoCategoriaGasto("Internet"), false);
+  assert.equal(requiereUbicacionCategoriaGasto("Luz"), true);
+  assert.equal(requiereUbicacionCategoriaGasto("Agua"), true);
+  assert.equal(requiereUbicacionCategoriaGasto("Internet"), true);
+  assert.equal(requiereUbicacionCategoriaGasto("Comida"), false);
 });
 
 test("la comparación de gastos esperados contrasta presupuesto contra real", () => {

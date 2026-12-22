@@ -2,7 +2,14 @@
 
 import { useState, type FormEvent } from 'react';
 import { quetzal } from '@/lib/finanzasReportes';
-import { CATEGORIAS_GASTOS_FIJOS, periodicidadCategoriaGasto, periodoGastoFijo, type CategoriaGastoFijo } from '@/lib/finanzasGastosFijos';
+import {
+  CATEGORIAS_GASTOS_FIJOS,
+  periodicidadCategoriaGasto,
+  periodoGastoFijo,
+  requiereConsumoCategoriaGasto,
+  requiereUbicacionCategoriaGasto,
+  type CategoriaGastoFijo,
+} from '@/lib/finanzasGastosFijos';
 
 export interface GastoFijoRegistroFila {
   id: number;
@@ -14,6 +21,8 @@ export interface GastoFijoRegistroFila {
   estado: 'pendiente' | 'pagado';
   fecha_pago: string | null;
   asiento_pago_id: number | null;
+  consumo: number | null;
+  ubicacion: string | null;
   gasto_descripcion: string;
   periodicidad: string;
 }
@@ -27,6 +36,8 @@ export default function GastosFijosManager({ registrosIniciales, hoy }: {
     categoria: 'Luz' as CategoriaGastoFijo,
     monto: '',
     estado: 'pendiente' as 'pendiente' | 'pagado',
+    consumo: '',
+    ubicacion: '',
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -73,18 +84,31 @@ export default function GastosFijosManager({ registrosIniciales, hoy }: {
       setAviso('');
       return;
     }
+    if (requiereConsumoCategoriaGasto(formularioRegistro.categoria)
+      && (!Number.isFinite(Number(formularioRegistro.consumo)) || Number(formularioRegistro.consumo) <= 0)) {
+      setError('Ingresa el consumo positivo del recibo.');
+      setAviso('');
+      return;
+    }
+    if (requiereUbicacionCategoriaGasto(formularioRegistro.categoria) && !formularioRegistro.ubicacion.trim()) {
+      setError('Ingresa la ubicación del servicio.');
+      setAviso('');
+      return;
+    }
     const exito = await enviar(() => fetch('/api/finanzas/gastos-fijos/registros', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         ...formularioRegistro,
+        consumo: requiereConsumoCategoriaGasto(formularioRegistro.categoria) ? formularioRegistro.consumo : null,
+        ubicacion: requiereUbicacionCategoriaGasto(formularioRegistro.categoria) ? formularioRegistro.ubicacion.trim() : null,
         fecha: hoy,
         fecha_pago: formularioRegistro.estado === 'pagado' ? hoy : null,
       }),
     }), formularioRegistro.estado === 'pagado'
       ? 'Recibo registrado y pagado.'
       : 'Recibo registrado como pendiente y contabilizado contra cuentas por pagar.');
-    if (exito) setFormularioRegistro({ ...formularioRegistro, monto: '' });
+    if (exito) setFormularioRegistro({ ...formularioRegistro, monto: '', consumo: '', ubicacion: '' });
   }
 
   function pagarPendiente(id: number) {
@@ -103,7 +127,7 @@ export default function GastosFijosManager({ registrosIniciales, hoy }: {
       <div>
         <span className="fin-eyebrow">MÓDULO FINANZAS</span>
         <h1>Recibos</h1>
-        <p>Ingresa el monto del recibo, indica si ya lo pagaste y, si quieres, a quién. La fecha se completa automáticamente.</p>
+        <p>Ingresa el monto y el estado de pago. Para luz y agua registra también consumo y ubicación; para internet, la ubicación. La fecha se completa automáticamente.</p>
       </div>
     </header>
     {error ? <p className="fin-aviso fin-error">{error}</p> : null}
@@ -111,10 +135,12 @@ export default function GastosFijosManager({ registrosIniciales, hoy }: {
     <section className="fin-card">
       <h2>Registrar recibo</h2>
       <form className="fin-form" onSubmit={guardarRegistro}>
-        <label>Tipo de recibo<select required value={formularioRegistro.categoria} onChange={(evento) => setFormularioRegistro({ ...formularioRegistro, categoria: evento.target.value as CategoriaGastoFijo })}>
+        <label>Tipo de recibo<select required value={formularioRegistro.categoria} onChange={(evento) => setFormularioRegistro({ ...formularioRegistro, categoria: evento.target.value as CategoriaGastoFijo, consumo: '', ubicacion: '' })}>
           {CATEGORIAS_GASTOS_FIJOS.map((categoria) => <option key={categoria} value={categoria}>{categoria}</option>)}
         </select></label>
         <label>Importe del recibo (Q)<input required inputMode="decimal" value={formularioRegistro.monto} onChange={(evento) => setFormularioRegistro({ ...formularioRegistro, monto: evento.target.value })} placeholder="0.00" /></label>
+        {requiereConsumoCategoriaGasto(formularioRegistro.categoria) ? <label>Consumo ({formularioRegistro.categoria === 'Luz' ? 'kWh' : 'm³'})<input required type="number" min="0.001" step="0.001" value={formularioRegistro.consumo} onChange={(evento) => setFormularioRegistro({ ...formularioRegistro, consumo: evento.target.value })} placeholder="0" /></label> : null}
+        {requiereUbicacionCategoriaGasto(formularioRegistro.categoria) ? <label>Ubicación del servicio<input required maxLength={250} value={formularioRegistro.ubicacion} onChange={(evento) => setFormularioRegistro({ ...formularioRegistro, ubicacion: evento.target.value })} placeholder="Dirección o sede" /></label> : null}
         <label>Estado<select required value={formularioRegistro.estado} onChange={(evento) => setFormularioRegistro({ ...formularioRegistro, estado: evento.target.value as 'pendiente' | 'pagado' })}>
           <option value="pagado">Pagado</option>
           <option value="pendiente">Pendiente</option>
@@ -122,10 +148,12 @@ export default function GastosFijosManager({ registrosIniciales, hoy }: {
         <button className="fin-boton" type="submit" disabled={busy}>{busy ? 'Guardando…' : 'Registrar recibo'}</button>
       </form>
       {registros.length ? <div className="fin-tabla-wrap"><table className="fin-tabla">
-        <thead><tr><th>Fecha</th><th>Recibo</th><th>Importe</th><th>Estado</th><th>Acción</th></tr></thead>
+        <thead><tr><th>Fecha</th><th>Recibo</th><th>Consumo</th><th>Ubicación</th><th>Importe</th><th>Estado</th><th>Acción</th></tr></thead>
         <tbody>{registros.map((registro) => <tr key={registro.id}>
           <td className="fin-mono">{registro.fecha}</td>
           <td>{registro.gasto_descripcion}</td>
+          <td>{registro.consumo === null ? '—' : `${registro.consumo.toLocaleString('es-GT', { maximumFractionDigits: 3 })} ${registro.gasto_descripcion === 'Luz' ? 'kWh' : 'm³'}`}</td>
+          <td>{registro.ubicacion || '—'}</td>
           <td className="fin-mono">{quetzal(registro.monto)}</td>
           <td>{registro.estado === 'pagado' ? 'Pagado' : 'Pendiente de pago'}</td>
           <td>{registro.estado === 'pendiente' ? <button className="fin-boton-secundario" type="button" disabled={busy} onClick={pagarPendiente(registro.id)}>Marcar pagado</button> : '—'}</td>
