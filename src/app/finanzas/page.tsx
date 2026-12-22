@@ -1,21 +1,33 @@
+import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
 import { esISODate, fechaActualGuatemala } from '@/lib/finanzasIngresos';
 import {
-  ETIQUETAS_MODULO, MENSAJE_IVA_PENDIENTE, numero, proximoVencimiento, quetzal, resumenDesdeMayor,
-  type FilaMayorContable, type GastoFijoVencible,
+  MENSAJE_IVA_PENDIENTE,
+  basesVigentesDesdeAsientos,
+  numero,
+  proximoVencimiento,
+  quetzal,
+  resumenDesdeMayor,
+  resumirInstalaciones,
+  type FilaMayorContable,
+  type GastoFijoVencible,
 } from '@/lib/finanzasReportes';
+import DashboardMovimientos, { type FilaMovimientoDashboard } from './dashboard-movimientos';
+import DashboardSyncBanner from './dashboard-sync-banner';
 import PanelAhorro from './panel-ahorro';
 
-const COLUMNAS_MAYOR = 'fecha,descripcion,origen_modulo,origen_id,cuenta_codigo,cuenta_nombre,tipo,debe,haber';
+export const dynamic = 'force-dynamic';
+
+const COLUMNAS_MAYOR = 'asiento_id,fecha,descripcion,origen_modulo,origen_id,cuenta_codigo,cuenta_nombre,tipo,debe,haber';
 const TAMANO_PAGINA = 1000;
 
-type FilasConsulta = Record<string, unknown>;
-type ResultadoPaginas = { filas: FilasConsulta[]; error: { message: string } | null };
+type Fila = Record<string, unknown>;
+type ResultadoPaginas = { filas: Fila[]; error: { message: string } | null };
 
 async function cargarPaginas(
-  construir: (desde: number, hasta: number) => PromiseLike<{ data: FilasConsulta[] | null; error: { message: string } | null }>,
+  construir: (desde: number, hasta: number) => PromiseLike<{ data: Fila[] | null; error: { message: string } | null }>,
 ): Promise<ResultadoPaginas> {
-  const filas: FilasConsulta[] = [];
+  const filas: Fila[] = [];
   for (let desde = 0; desde < 100_000; desde += TAMANO_PAGINA) {
     const respuesta = await construir(desde, desde + TAMANO_PAGINA - 1);
     if (respuesta.error) return { filas: [], error: respuesta.error };
@@ -36,11 +48,11 @@ function inicioGuatemala(fecha: string): string {
   return `${fecha}T00:00:00-06:00`;
 }
 
-function totalFuente(filas: readonly FilasConsulta[], campo: string): number {
-  return filas.reduce((total, fila) => total + numero(fila[campo] as number | string | null | undefined), 0);
+function sumar(filas: readonly Fila[], campo: string): number {
+  return Math.round((filas.reduce((total, fila) => total + numero(fila[campo] as number | string | null | undefined), 0) + Number.EPSILON) * 100) / 100;
 }
 
-function textoFuente(fila: FilasConsulta, campo: string, defecto = '—'): string {
+function texto(fila: Fila, campo: string, defecto = '—'): string {
   const valor = fila[campo];
   return typeof valor === 'string' || typeof valor === 'number' ? String(valor) : defecto;
 }
@@ -50,245 +62,604 @@ function fechaISOGuatemala(valor: unknown): string | null {
   if (/^\d{4}-\d{2}-\d{2}$/.test(valor)) return valor;
   const fecha = new Date(valor);
   if (Number.isNaN(fecha.getTime())) return null;
-  const partes = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Guatemala', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(fecha);
-  const parte = (tipo: string) => partes.find((item) => item.type === tipo)?.value ?? '';
-  return `${parte('year')}-${parte('month')}-${parte('day')}`;
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Guatemala',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(fecha);
 }
 
-function fechaFuente(valor: unknown): string {
-  const fecha = fechaISOGuatemala(valor);
-  if (!fecha) return '—';
-  const [anio, mes, dia] = fecha.split('-');
+function fechaCorta(valor: unknown): string {
+  const iso = fechaISOGuatemala(valor);
+  if (!iso) return '—';
+  const [anio, mes, dia] = iso.split('-');
   return `${dia}/${mes}/${anio}`;
 }
 
-function fechaEnRango(valor: unknown, desde: string, hasta: string): boolean {
-  const fecha = fechaISOGuatemala(valor);
-  return Boolean(fecha && fecha >= desde && fecha <= hasta);
-}
-
-function mesActualGuatemala(): { desde: string; hasta: string } {
-  const hoy = fechaActualGuatemala();
-  const [anio, mes] = hoy.split('-').map(Number);
+function rangoMes(anio: number, mes: number): { desde: string; hasta: string } {
   const finMes = new Date(Date.UTC(anio, mes, 0)).getUTCDate();
-  return { desde: `${anio}-${String(mes).padStart(2, '0')}-01`, hasta: `${anio}-${String(mes).padStart(2, '0')}-${String(finMes).padStart(2, '0')}` };
+  return {
+    desde: `${anio}-${String(mes).padStart(2, '0')}-01`,
+    hasta: `${anio}-${String(mes).padStart(2, '0')}-${String(finMes).padStart(2, '0')}`,
+  };
 }
 
-function periodoDesdeParametros(parametros: Record<string, string | string[] | undefined>): { desde: string; hasta: string } {
+function restarDias(iso: string, dias: number): string {
+  const fecha = new Date(`${iso}T00:00:00.000Z`);
+  fecha.setUTCDate(fecha.getUTCDate() - dias);
+  return fecha.toISOString().slice(0, 10);
+}
+
+function presetsPeriodo(hoy: string) {
+  const [anio, mes] = hoy.split('-').map(Number);
+  const mesAnteriorAnio = mes === 1 ? anio - 1 : anio;
+  const mesAnteriorNum = mes === 1 ? 12 : mes - 1;
+  return [
+    { id: 'mes', etiqueta: 'Este mes', ...rangoMes(anio, mes) },
+    { id: 'anterior', etiqueta: 'Mes anterior', ...rangoMes(mesAnteriorAnio, mesAnteriorNum) },
+    { id: '90d', etiqueta: 'Últimos 90 días', desde: restarDias(hoy, 89), hasta: hoy },
+    { id: 'anio', etiqueta: `Año ${anio}`, desde: `${anio}-01-01`, hasta: `${anio}-12-31` },
+    { id: 'historico', etiqueta: 'Histórico', desde: '2025-01-01', hasta: hoy },
+  ];
+}
+
+function periodoDesdeParametros(parametros: Record<string, string | string[] | undefined>, hoy: string): { desde: string; hasta: string } {
   const leer = (clave: string): string | null => {
     const valor = parametros[clave];
-    const texto = Array.isArray(valor) ? valor[0] : valor;
-    return typeof texto === 'string' && esISODate(texto) ? texto : null;
+    const cadena = Array.isArray(valor) ? valor[0] : valor;
+    return typeof cadena === 'string' && esISODate(cadena) ? cadena : null;
   };
-  const defecto = mesActualGuatemala();
+  const [anio, mes] = hoy.split('-').map(Number);
+  const defecto = rangoMes(anio, mes);
   const desde = leer('desde') ?? defecto.desde;
   const hasta = leer('hasta') ?? defecto.hasta;
   return desde <= hasta ? { desde, hasta } : defecto;
 }
 
+function etiquetaRangoLegible(desde: string, hasta: string): string {
+  const formato = new Intl.DateTimeFormat('es-GT', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'America/Guatemala' });
+  const a = formato.format(new Date(`${desde}T12:00:00-06:00`));
+  const b = formato.format(new Date(`${hasta}T12:00:00-06:00`));
+  return `${a} – ${b}`;
+}
+
+function rangoCubiertoPorPeriodosAbiertos(
+  desde: string,
+  hasta: string,
+  periodos: readonly { fecha_inicio: string; fecha_fin: string; estado: string }[],
+): boolean {
+  const abiertos = periodos.filter((p) => p.estado === 'abierto');
+  return abiertos.some((p) => p.fecha_inicio <= desde && p.fecha_fin >= hasta);
+}
+
 export default async function FinanzasResumenPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
   const parametros = (await searchParams) ?? {};
-  const { desde, hasta } = periodoDesdeParametros(parametros);
+  const hoy = fechaActualGuatemala();
+  const { desde, hasta } = periodoDesdeParametros(parametros, hoy);
+  const presets = presetsPeriodo(hoy);
   const supabase = await createClient();
   const inicio = inicioGuatemala(desde);
   const fin = inicioGuatemala(diaSiguiente(hasta));
 
-  const [resultadoMayor, respuestaConfiguracion, respuestaApartados, respuestaGastosFijos, consumos, liquidaciones, ventas, salidasIniciadas, salidasFinalizadas, ordenesTallerCreadas, ordenesTallerEntregadas] = await Promise.all([
-    cargarPaginas((offset, limite) => supabase.from('finanzas_libro_mayor').select(COLUMNAS_MAYOR)
-      .gte('fecha', desde).lte('fecha', hasta).order('fecha').order('partida_id').range(offset, limite)),
+  const [
+    mayorRes,
+    asientosRes,
+    periodosRes,
+    configRes,
+    apartadosRes,
+    gastosFijosRes,
+    consumosRes,
+    liquidacionesRes,
+    ventasRes,
+    salidasTodasRes,
+    otrosIngresosRes,
+    costosManualesRes,
+    tallerEntregadasRes,
+  ] = await Promise.all([
+    cargarPaginas((offset, limite) => supabase.from('finanzas_libro_mayor')
+      .select(COLUMNAS_MAYOR).gte('fecha', desde).lte('fecha', hasta).order('fecha').order('asiento_id').order('partida_id').range(offset, limite)),
+    cargarPaginas((offset, limite) => supabase.from('finanzas_asientos')
+      .select('id,fecha,origen_modulo,origen_id,estado,reversa_de_id').order('id').range(offset, limite)),
+    supabase.from('finanzas_periodos').select('id,tipo,fecha_inicio,fecha_fin,estado').order('fecha_inicio', { ascending: false }).limit(60),
     supabase.from('finanzas_configuracion').select('porcentaje_ahorro,marco_contable,moneda').eq('id', true).maybeSingle(),
-    supabase.from('finanzas_ahorros_apartados').select('id,fecha,monto,descripcion').order('fecha', { ascending: false }).limit(8),
+    supabase.from('finanzas_ahorros_apartados').select('id,fecha,monto,descripcion').order('fecha', { ascending: false }).limit(6),
     supabase.from('finanzas_gastos_fijos').select('id,descripcion,periodicidad,monto,dia_pago,activo,creado_en').eq('activo', true).order('creado_en').limit(50),
-    cargarPaginas((offset, limite) => supabase.from('consumos').select('id,fecha,catedratico,descripcion,monto,unidad,anulado')
-      .gte('fecha', desde).lte('fecha', hasta).order('id').range(offset, limite)),
-    cargarPaginas((offset, limite) => supabase.from('liquidaciones_clientes').select('id,fecha,cliente_id,descripcion,monto')
-      .gte('fecha', desde).lte('fecha', hasta).order('id').range(offset, limite)),
-    cargarPaginas((offset, limite) => supabase.from('libreria_ventas').select('id,numero,total,estado,creado_en,notas')
-      .gte('creado_en', inicio).lt('creado_en', fin).order('id').range(offset, limite)),
-    cargarPaginas((offset, limite) => supabase.from('instalaciones_salidas').select('id,numero,nombre_cliente,descripcion_solicitud,fecha_inicio,fecha_fin,estado,cobrado,invertido,descuento_factura,ganancia')
-      .gte('fecha_inicio', inicio).lt('fecha_inicio', fin).order('id').range(offset, limite)),
-    cargarPaginas((offset, limite) => supabase.from('instalaciones_salidas').select('id,numero,nombre_cliente,descripcion_solicitud,fecha_inicio,fecha_fin,estado,cobrado,invertido,descuento_factura,ganancia')
-      .in('estado', ['pendiente_cobro', 'finalizada']).gte('fecha_fin', inicio).lt('fecha_fin', fin).order('id').range(offset, limite)),
-    cargarPaginas((offset, limite) => supabase.from('taller_ordenes').select('id,numero,cliente_nombre,equipo,estado,monto_cobrado,creado_en,entregado_en')
-      .gte('creado_en', inicio).lt('creado_en', fin).order('id').range(offset, limite)),
-    cargarPaginas((offset, limite) => supabase.from('taller_ordenes').select('id,numero,cliente_nombre,equipo,estado,monto_cobrado,creado_en,entregado_en')
-      .not('entregado_en', 'is', null).gte('entregado_en', inicio).lt('entregado_en', fin).order('id').range(offset, limite)),
+    cargarPaginas((offset, limite) => supabase.from('consumos')
+      .select('id,fecha,catedratico,descripcion,monto,anulado').gte('fecha', desde).lte('fecha', hasta).order('id').range(offset, limite)),
+    cargarPaginas((offset, limite) => supabase.from('liquidaciones_clientes')
+      .select('id,fecha,cliente_id,descripcion,monto').gte('fecha', desde).lte('fecha', hasta).order('id').range(offset, limite)),
+    cargarPaginas((offset, limite) => supabase.from('libreria_ventas')
+      .select('id,numero,total,estado,creado_en,notas').gte('creado_en', inicio).lt('creado_en', fin).order('id').range(offset, limite)),
+    cargarPaginas((offset, limite) => supabase.from('instalaciones_salidas')
+      .select('id,numero,nombre_cliente,lugar,descripcion_solicitud,fecha_inicio,fecha_fin,estado,cobrado,invertido,descuento_factura,ganancia').order('id', { ascending: false }).range(offset, limite)),
+    cargarPaginas((offset, limite) => supabase.from('finanzas_ingresos_manuales')
+      .select('id,fecha,descripcion,monto,asiento_id').gte('fecha', desde).lte('fecha', hasta).order('id', { ascending: false }).range(offset, limite)),
+    cargarPaginas((offset, limite) => supabase.from('finanzas_costos')
+      .select('id,fecha,descripcion,monto,asiento_id').gte('fecha', desde).lte('fecha', hasta).order('id', { ascending: false }).range(offset, limite)),
+    cargarPaginas((offset, limite) => supabase.from('taller_ordenes')
+      .select('id,numero,monto_cobrado,entregado_en').eq('estado', 'entregado').gte('entregado_en', inicio).lt('entregado_en', fin).order('id').range(offset, limite)),
   ]);
-  const fallo = resultadoMayor.error || respuestaConfiguracion.error || respuestaApartados.error || respuestaGastosFijos.error;
-  const falloFuentes = consumos.error || liquidaciones.error || ventas.error || salidasIniciadas.error || salidasFinalizadas.error || ordenesTallerCreadas.error || ordenesTallerEntregadas.error;
-  const filasMayor = resultadoMayor.filas as unknown as FilaMayorContable[];
-  const porcentaje = numero(respuestaConfiguracion.data?.porcentaje_ahorro ?? 20);
-  const resumen = resumenDesdeMayor(filasMayor, porcentaje);
-  const ingresoLibroPorModulo = new Map(resumen.ingresosPorModulo.map((fila) => [fila.modulo, fila.monto]));
-  const costoLibroPorModulo = new Map(resumen.costosPorModulo.map((fila) => [fila.modulo, fila.monto]));
-  const filasConsumos = consumos.filas;
-  const filasLiquidaciones = liquidaciones.filas;
-  const ventasRegistradas = ventas.filas;
-  const filasSalidas = [...new Map([...salidasIniciadas.filas, ...salidasFinalizadas.filas].map((fila) => [String(fila.id), fila])).values()];
-  const filasTaller = [...new Map([...ordenesTallerCreadas.filas, ...ordenesTallerEntregadas.filas].map((fila) => [String(fila.id), fila])).values()];
-  const consumosVigentes = filasConsumos.filter((fila) => fila.anulado !== true);
-  const ventasActivas = ventasRegistradas.filter((fila) => fila.estado === 'activa');
-  const consumosEscolares = totalFuente(consumosVigentes, 'monto');
-  const liquidadoClientes = totalFuente(filasLiquidaciones, 'monto');
-  const ventasLibreria = totalFuente(ventasActivas, 'total');
-  const salidasFinalizadasVigentes = filasSalidas.filter((fila) => fila.estado === 'finalizada');
-  const cobradoInstalaciones = totalFuente(salidasFinalizadasVigentes, 'cobrado');
-  const invertidoInstalaciones = totalFuente(salidasFinalizadasVigentes, 'invertido');
-  const gananciaInstalaciones = totalFuente(salidasFinalizadasVigentes, 'ganancia');
-  const diferenciaInstalaciones = numero(cobradoInstalaciones - invertidoInstalaciones - gananciaInstalaciones);
-  const cobradoTaller = totalFuente(filasTaller, 'monto_cobrado');
-  const apartados = respuestaApartados.data ?? [];
+
+  const errorCritico = mayorRes.error || asientosRes.error || periodosRes.error || configRes.error;
+  const errorFuentes = consumosRes.error || liquidacionesRes.error || ventasRes.error || salidasTodasRes.error || otrosIngresosRes.error || costosManualesRes.error;
+
+  const filasMayor = mayorRes.filas as unknown as FilaMayorContable[];
+  const asientos = asientosRes.filas as Array<{ id: number; fecha: string; origen_modulo: string; origen_id: string; estado: string; reversa_de_id: number | null }>;
+  const basesVigentes = basesVigentesDesdeAsientos(asientos);
+  const periodos = (periodosRes.data ?? []) as Array<{ id: number; tipo: string; fecha_inicio: string; fecha_fin: string; estado: string }>;
+  const periodoAbierto = rangoCubiertoPorPeriodosAbiertos(desde, hasta, periodos);
+
+  const porcentaje = numero(configRes.data?.porcentaje_ahorro ?? 20);
+  const resumenLibro = resumenDesdeMayor(filasMayor, porcentaje);
+  const ingresoLibroPorModulo = new Map(resumenLibro.ingresosPorModulo.map((item) => [item.modulo, item.monto]));
+  const costoLibroPorModulo = new Map(resumenLibro.costosPorModulo.map((item) => [item.modulo, item.monto]));
+
+  const salidasTodas = salidasTodasRes.filas;
+  const salidasFinalizadasTodas = salidasTodas.filter((fila) => fila.estado === 'finalizada');
+  const salidasActivasCount = salidasTodas.filter((fila) => fila.estado === 'activa').length;
+  const salidasPendientesCobroCount = salidasTodas.filter((fila) => fila.estado === 'pendiente_cobro').length;
+  const salidasFinalizadasPeriodo = salidasFinalizadasTodas.filter((fila) => {
+    const f = fechaISOGuatemala(fila.fecha_fin);
+    return Boolean(f && f >= desde && f <= hasta);
+  });
+
+  const instalacionesPeriodo = resumirInstalaciones(
+    salidasFinalizadasPeriodo as Array<{ id: number; cobrado?: number | string | null; invertido?: number | string | null; descuento_factura?: number | string | null; ganancia?: number | string | null }>,
+    { activas: salidasActivasCount, pendientesCobro: salidasPendientesCobroCount, totalOrdenes: salidasFinalizadasPeriodo.length + salidasActivasCount + salidasPendientesCobroCount },
+    basesVigentes,
+  );
+  const instalacionesHistorico = resumirInstalaciones(
+    salidasFinalizadasTodas as Array<{ id: number; cobrado?: number | string | null; invertido?: number | string | null; descuento_factura?: number | string | null; ganancia?: number | string | null }>,
+    { activas: salidasActivasCount, pendientesCobro: salidasPendientesCobroCount, totalOrdenes: salidasTodas.length },
+    basesVigentes,
+  );
+
+  // Escuelas (consumos operativos) & Clientes individuales (liquidaciones que sí son ingreso de caja)
+  const consumosVigentes = consumosRes.filas.filter((fila) => fila.anulado !== true);
+  const consumosEscolaresTotal = sumar(consumosVigentes, 'monto');
+
+  const liquidaciones = liquidacionesRes.filas;
+  const liquidacionesTotal = sumar(liquidaciones, 'monto');
+  let liqPendientes = 0;
+  let liqPendienteMonto = 0;
+  for (const fila of liquidaciones) {
+    const m = numero(fila.monto as number | string | null | undefined);
+    if (m > 0 && !basesVigentes.has(`escuelas:liquidacion:${fila.id}`)) {
+      liqPendientes += 1;
+      liqPendienteMonto += m;
+    }
+  }
+
+  // Librería
+  const ventasActivas = ventasRes.filas.filter((fila) => fila.estado === 'activa');
+  const ventasLibreriaTotal = sumar(ventasActivas, 'total');
+  let ventasPendientes = 0;
+  let ventasPendienteMonto = 0;
+  for (const fila of ventasActivas) {
+    const m = numero(fila.total as number | string | null | undefined);
+    if (m > 0 && !basesVigentes.has(`libreria:venta:${fila.id}`)) {
+      ventasPendientes += 1;
+      ventasPendienteMonto += m;
+    }
+  }
+
+  // Manuales
+  const otrosIngresosTotal = sumar(otrosIngresosRes.filas, 'monto');
+  const costosManualesTotal = sumar(costosManualesRes.filas, 'monto');
+
+  // Taller (SOLO nota informativa externa; no entra en totales ni contabilidad de Finanzas)
+  const tallerPeriodoTotal = tallerEntregadasRes.error ? 0 : sumar(tallerEntregadasRes.filas, 'monto_cobrado');
+  const tallerPeriodoCount = tallerEntregadasRes.error ? 0 : tallerEntregadasRes.filas.length;
+
+  // Totales ejecutivos del periodo
+  const totalCobradoPeriodo = Math.round((liquidacionesTotal + ventasLibreriaTotal + instalacionesPeriodo.cobrado + otrosIngresosTotal) * 100) / 100;
+  const totalInvertidoYGastosPeriodo = Math.round((instalacionesPeriodo.invertido + instalacionesPeriodo.descuentoFactura + costosManualesTotal + resumenLibro.gastos) * 100) / 100;
+  const utilidadEstimadaPeriodo = Math.round((totalCobradoPeriodo - totalInvertidoYGastosPeriodo) * 100) / 100;
+  const ahorroSugeridoEstimado = utilidadEstimadaPeriodo > 0 ? Math.round((utilidadEstimadaPeriodo * porcentaje / 100) * 100) / 100 : 0;
+
+  const pendientesIngresoTotal = instalacionesPeriodo.ingresosPendientes + liqPendientes + ventasPendientes;
+  const montoPendienteIngresoTotal = Math.round((instalacionesPeriodo.montoPendienteIngreso + liqPendienteMonto + ventasPendienteMonto) * 100) / 100;
+  const contabilizadosPeriodoCount = new Set(filasMayor.map((fila) => `${fila.fecha}|${fila.origen_id}`)).size;
+
+  const apartados = apartadosRes.data ?? [];
   const apartadoAcumulado = apartados.reduce((total, fila) => total + numero(fila.monto), 0);
-  const hoy = fechaActualGuatemala();
-  const vencimientos = ((respuestaGastosFijos.data ?? []) as GastoFijoVencible[])
-    .map((gasto: GastoFijoVencible) => ({ gasto, fecha: proximoVencimiento(gasto, hoy) }))
+  const progresoAhorro = ahorroSugeridoEstimado > 0 ? Math.min(100, Math.round((apartadoAcumulado / ahorroSugeridoEstimado) * 100)) : (apartadoAcumulado > 0 ? 100 : 0);
+
+  const vencimientos = ((gastosFijosRes.data ?? []) as GastoFijoVencible[])
+    .map((gasto) => ({ gasto, fecha: proximoVencimiento(gasto, hoy) }))
     .sort((a, b) => a.fecha.localeCompare(b.fecha))
-    .slice(0, 8);
-  const actividades = [
-    ...filasConsumos.map((fila) => ({
-      clave: `consumo-${fila.id}`, fechaOrden: textoFuente(fila, 'fecha', ''), fecha: fechaFuente(fila.fecha), modulo: 'Escuelas',
-      registro: `Consumo #${textoFuente(fila, 'id')}`, detalle: [textoFuente(fila, 'catedratico', ''), textoFuente(fila, 'descripcion', '')].filter(Boolean).join(' · ') || 'Consumo escolar',
-      estado: fila.anulado === true ? 'Anulado' : 'Registrado', montoEtiqueta: 'Consumo', monto: numero(fila.monto as number | string | null | undefined), costo: null as number | null, descuento: null as number | null, resultado: null as number | null,
-    })),
-    ...filasLiquidaciones.map((fila) => ({
-      clave: `liquidacion-${fila.id}`, fechaOrden: textoFuente(fila, 'fecha', ''), fecha: fechaFuente(fila.fecha), modulo: 'Clientes individuales',
-      registro: `Liquidación #${textoFuente(fila, 'id')}`, detalle: [fila.cliente_id ? `Cliente #${textoFuente(fila, 'cliente_id')}` : '', textoFuente(fila, 'descripcion', '')].filter(Boolean).join(' · ') || 'Pago registrado',
-      estado: 'Registrada', montoEtiqueta: 'Liquidación', monto: numero(fila.monto as number | string | null | undefined), costo: null, descuento: null, resultado: null,
-    })),
-    ...ventasRegistradas.map((fila) => ({
-      clave: `venta-${fila.id}`, fechaOrden: textoFuente(fila, 'creado_en', ''), fecha: fechaFuente(fila.creado_en), modulo: 'Librería',
-      registro: `Venta #${textoFuente(fila, 'numero', textoFuente(fila, 'id'))}`, detalle: textoFuente(fila, 'notas', 'Venta de artículos'),
-      estado: textoFuente(fila, 'estado', 'Sin estado'), montoEtiqueta: 'Total', monto: numero(fila.total as number | string | null | undefined), costo: null, descuento: null, resultado: null,
-    })),
-    ...filasSalidas.map((fila) => {
-      const fechaActividad = fila.estado === 'finalizada' && fechaEnRango(fila.fecha_fin, desde, hasta) ? fila.fecha_fin : fila.fecha_inicio;
+    .slice(0, 6);
+
+  // Filas unificadas para la tabla filtrable
+  const movimientos: FilaMovimientoDashboard[] = [
+    ...salidasFinalizadasPeriodo.map((fila) => {
+      const id = Number(fila.id);
+      const cobrado = numero(fila.cobrado as number | string | null | undefined);
+      const invertido = numero(fila.invertido as number | string | null | undefined);
+      const descuento = numero(fila.descuento_factura as number | string | null | undefined);
+      const ganancia = numero(fila.ganancia as number | string | null | undefined);
+      const asientoIngresoId = basesVigentes.get(`instalacion:salida:${id}`) ?? null;
+      const asientoCostoId = basesVigentes.get(`instalacion:costo-salida:${id}`) ?? null;
+      const requiereIngreso = cobrado > 0;
+      const requiereCosto = invertido > 0;
+      let estadoLibro: FilaMovimientoDashboard['estadoLibro'] = 'operativo';
+      if (requiereIngreso || requiereCosto) {
+        const ingresoOk = !requiereIngreso || asientoIngresoId !== null;
+        const costoOk = !requiereCosto || asientoCostoId !== null;
+        estadoLibro = ingresoOk && costoOk ? 'contabilizado' : 'pendiente';
+      }
+      const fechaIso = fechaISOGuatemala(fila.fecha_fin) ?? '';
       return {
-        clave: `instalacion-${fila.id}`, fechaOrden: typeof fechaActividad === 'string' ? fechaActividad : '', fecha: fechaFuente(fechaActividad), modulo: 'Instalaciones',
-        registro: `OT-${textoFuente(fila, 'numero', textoFuente(fila, 'id'))}`, detalle: [textoFuente(fila, 'nombre_cliente', ''), textoFuente(fila, 'descripcion_solicitud', '')].filter(Boolean).join(' · ') || 'Salida de instalación',
-        estado: textoFuente(fila, 'estado', 'Sin estado'), montoEtiqueta: 'Cobrado', monto: numero(fila.cobrado as number | string | null | undefined),
-        costo: numero(fila.invertido as number | string | null | undefined), descuento: numero(fila.descuento_factura as number | string | null | undefined), resultado: numero(fila.ganancia as number | string | null | undefined),
+        clave: `inst-${id}`,
+        fechaOrden: fechaIso,
+        fecha: fechaCorta(fila.fecha_fin),
+        modulo: 'instalacion' as const,
+        moduloEtiqueta: 'Instalaciones',
+        registro: texto(fila, 'numero', `OT-${id}`),
+        detalle: [texto(fila, 'nombre_cliente', ''), texto(fila, 'lugar', '')].filter((v) => v && v !== '—').join(' · ') || 'Orden finalizada',
+        estadoOrigen: 'Finalizada',
+        monto: cobrado,
+        invertido,
+        descuento,
+        ganancia,
+        estadoLibro,
+        asientoId: asientoIngresoId,
+        asientoCostoId,
       };
     }),
-    ...filasTaller.map((fila) => {
-      const entregadaEnPeriodo = fechaEnRango(fila.entregado_en, desde, hasta);
-      const fechaActividad = entregadaEnPeriodo ? fila.entregado_en : fila.creado_en;
+    ...liquidaciones.map((fila) => {
+      const id = Number(fila.id);
+      const monto = numero(fila.monto as number | string | null | undefined);
+      const asientoId = basesVigentes.get(`escuelas:liquidacion:${id}`) ?? null;
       return {
-        clave: `taller-${fila.id}`, fechaOrden: typeof fechaActividad === 'string' ? fechaActividad : '', fecha: fechaFuente(fechaActividad), modulo: 'Taller',
-        registro: `Orden #${textoFuente(fila, 'numero', textoFuente(fila, 'id'))}`, detalle: [textoFuente(fila, 'cliente_nombre', ''), textoFuente(fila, 'equipo', '')].filter(Boolean).join(' · ') || 'Orden de servicio',
-        estado: textoFuente(fila, 'estado', 'Sin estado'), montoEtiqueta: 'Cobro registrado', monto: numero(fila.monto_cobrado as number | string | null | undefined), costo: null, descuento: null, resultado: null,
+        clave: `liq-${id}`,
+        fechaOrden: fechaISOGuatemala(fila.fecha) ?? '',
+        fecha: fechaCorta(fila.fecha),
+        modulo: 'clientes' as const,
+        moduloEtiqueta: 'Clientes',
+        registro: `Liquidación #${id}`,
+        detalle: [fila.cliente_id ? `Cliente #${texto(fila, 'cliente_id')}` : '', texto(fila, 'descripcion', '')].filter(Boolean).join(' · ') || 'Abono de cliente',
+        estadoOrigen: 'Registrada',
+        monto,
+        invertido: null,
+        descuento: null,
+        ganancia: null,
+        estadoLibro: (monto > 0 ? (asientoId !== null ? 'contabilizado' : 'pendiente') : 'operativo') as FilaMovimientoDashboard['estadoLibro'],
+        asientoId,
       };
     }),
+    ...consumosRes.filas.map((fila) => ({
+      clave: `cons-${fila.id}`,
+      fechaOrden: fechaISOGuatemala(fila.fecha) ?? '',
+      fecha: fechaCorta(fila.fecha),
+      modulo: 'escuelas' as const,
+      moduloEtiqueta: 'Escuelas',
+      registro: `Consumo #${texto(fila, 'id')}`,
+      detalle: [texto(fila, 'catedratico', ''), texto(fila, 'descripcion', '')].filter((v) => v && v !== '—').join(' · ') || 'Consumo escolar',
+      estadoOrigen: fila.anulado === true ? 'Anulado' : 'Consumo',
+      monto: numero(fila.monto as number | string | null | undefined),
+      invertido: null,
+      descuento: null,
+      ganancia: null,
+      estadoLibro: fila.anulado === true ? ('anulado' as const) : ('operativo' as const),
+      asientoId: null,
+    })),
+    ...ventasRes.filas.map((fila) => {
+      const id = Number(fila.id);
+      const monto = numero(fila.total as number | string | null | undefined);
+      const anulada = fila.estado !== 'activa';
+      const asientoId = basesVigentes.get(`libreria:venta:${id}`) ?? null;
+      return {
+        clave: `venta-${id}`,
+        fechaOrden: fechaISOGuatemala(fila.creado_en) ?? '',
+        fecha: fechaCorta(fila.creado_en),
+        modulo: 'libreria' as const,
+        moduloEtiqueta: 'Librería',
+        registro: `Venta #${texto(fila, 'numero', String(id))}`,
+        detalle: texto(fila, 'notas', 'Venta de artículos'),
+        estadoOrigen: anulada ? 'Anulada' : 'Activa',
+        monto,
+        invertido: null,
+        descuento: null,
+        ganancia: null,
+        estadoLibro: (anulada ? 'anulado' : (asientoId !== null ? 'contabilizado' : 'pendiente')) as FilaMovimientoDashboard['estadoLibro'],
+        asientoId,
+      };
+    }),
+    ...otrosIngresosRes.filas.map((fila) => ({
+      clave: `ing-manual-${fila.id}`,
+      fechaOrden: fechaISOGuatemala(fila.fecha) ?? '',
+      fecha: fechaCorta(fila.fecha),
+      modulo: 'manual' as const,
+      moduloEtiqueta: 'Otro ingreso',
+      registro: `Ingreso #${texto(fila, 'id')}`,
+      detalle: texto(fila, 'descripcion', 'Ingreso manual'),
+      estadoOrigen: 'Registrado',
+      monto: numero(fila.monto as number | string | null | undefined),
+      invertido: null,
+      descuento: null,
+      ganancia: null,
+      estadoLibro: fila.asiento_id ? ('contabilizado' as const) : ('pendiente' as const),
+      asientoId: fila.asiento_id ? Number(fila.asiento_id) : null,
+    })),
+    ...costosManualesRes.filas.map((fila) => ({
+      clave: `costo-manual-${fila.id}`,
+      fechaOrden: fechaISOGuatemala(fila.fecha) ?? '',
+      fecha: fechaCorta(fila.fecha),
+      modulo: 'manual' as const,
+      moduloEtiqueta: 'Costo manual',
+      registro: `Costo #${texto(fila, 'id')}`,
+      detalle: texto(fila, 'descripcion', 'Costo registrado'),
+      estadoOrigen: 'Registrado',
+      monto: 0,
+      invertido: numero(fila.monto as number | string | null | undefined),
+      descuento: null,
+      ganancia: null,
+      estadoLibro: fila.asiento_id ? ('contabilizado' as const) : ('pendiente' as const),
+      asientoId: fila.asiento_id ? Number(fila.asiento_id) : null,
+    })),
   ].sort((a, b) => b.fechaOrden.localeCompare(a.fechaOrden));
 
-  return <div className="fin-seccion">
-    <header className="fin-heading">
-      <div>
-        <span className="fin-eyebrow">MÓDULO FINANZAS</span>
-        <h1>Resumen del periodo</h1>
-        <p>Actividad operativa completa del periodo, junto al resultado que ya está contabilizado en el libro mayor. Todos los importes están en quetzales.</p>
-      </div>
-      <form className="fin-controles" method="get" action="/finanzas">
-        <label>Desde<input type="date" name="desde" defaultValue={desde} /></label>
-        <label>Hasta<input type="date" name="hasta" defaultValue={hasta} /></label>
-        <button className="fin-boton" type="submit">Ver periodo</button>
-      </form>
-    </header>
+  const pctCobrosSync = instalacionesPeriodo.finalizadas > 0
+    ? (() => {
+      const totalRequeridos = instalacionesPeriodo.ingresosContabilizados + instalacionesPeriodo.ingresosPendientes;
+      return totalRequeridos > 0 ? Math.round((instalacionesPeriodo.ingresosContabilizados / totalRequeridos) * 100) : 100;
+    })()
+    : 100;
 
-    {fallo ? <p className="fin-aviso fin-error">No se pudieron cargar todos los indicadores financieros. Inténtalo de nuevo.</p> : null}
-
-    <section className="fin-grid" aria-label="Actividad del periodo en todos los módulos">
-      <article className="fin-card" style={{ gridColumn: '1 / -1' }}>
-        <h2>Actividad del periodo · todos los módulos</h2>
-        <p className="fin-vacio">Se muestran los registros completos del rango elegido. Las cantidades de origen describen actividad del módulo y no se agregan a los indicadores contables automáticamente.</p>
-        {falloFuentes ? <p className="fin-aviso fin-error">No se pudieron cargar todas las fuentes operativas. Actualiza la página y revisa el acceso de administrador.</p> : null}
-        <div className="fin-modulo-lista" style={{ marginBottom: 14 }}>
-          <div><span>Escuelas · consumos vigentes ({consumosVigentes.length} de {filasConsumos.length} registros)</span><strong className="fin-mono">{quetzal(consumosEscolares)}</strong></div>
-          <div><span>Clientes individuales · liquidaciones ({filasLiquidaciones.length})</span><strong className="fin-mono">{quetzal(liquidadoClientes)}</strong></div>
-          <div><span>Librería · ventas activas ({ventasActivas.length} de {ventasRegistradas.length} registros)</span><strong className="fin-mono">{quetzal(ventasLibreria)}</strong></div>
-          <div><span>Instalaciones · salidas del periodo ({filasSalidas.length}) · cobro / inversión / ganancia</span><strong className="fin-mono">{quetzal(cobradoInstalaciones)} / {quetzal(invertidoInstalaciones)} / {quetzal(gananciaInstalaciones)}</strong></div>
-          <div><span>Taller · órdenes creadas o entregadas ({filasTaller.length}) · cobro registrado</span><strong className="fin-mono">{quetzal(cobradoTaller)}</strong></div>
-          <div><span>Registros detallados de todos los módulos</span><strong className="fin-mono">{actividades.length}</strong></div>
+  return (
+    <div className="fin-dashboard">
+      <header className="fin-dash-header">
+        <div>
+          <span className="fin-eyebrow">MÓDULO FINANZAS · GTQ</span>
+          <h1>Panel financiero</h1>
+          <p>Mostrando <strong>{etiquetaRangoLegible(desde, hasta)}</strong>. Cobros, inversión, utilidad y sincronización real con el Libro Mayor.</p>
         </div>
-        <div className="fin-tabla-wrap">
-          <table className="fin-tabla">
-            <thead><tr><th>Fecha</th><th>Módulo</th><th>Registro y detalle</th><th>Estado</th><th>Monto origen</th><th>Inversión</th><th>Desc. factura</th><th>Ganancia operativa</th></tr></thead>
-            <tbody>{actividades.map((fila) => <tr key={fila.clave}>
-              <td className="fin-mono">{fila.fecha}</td>
-              <td>{fila.modulo}</td>
-              <td><strong>{fila.registro}</strong><br />{fila.detalle}</td>
-              <td>{fila.estado}</td>
-              <td><small>{fila.montoEtiqueta}</small><br /><strong className="fin-mono">{quetzal(fila.monto)}</strong></td>
-              <td className="fin-mono">{fila.costo === null ? '—' : quetzal(fila.costo)}</td>
-              <td className="fin-mono">{fila.descuento === null ? '—' : quetzal(fila.descuento)}</td>
-              <td className="fin-mono">{fila.resultado === null ? '—' : quetzal(fila.resultado)}</td>
-            </tr>)}</tbody>
-          </table>
-          {actividades.length === 0 && !falloFuentes ? <p className="fin-vacio">No hay actividad registrada en las fuentes para este periodo.</p> : null}
+
+        <div className="fin-dash-controls">
+          <nav className="fin-presets" aria-label="Rangos rápidos">
+            {presets.map((preset) => {
+              const activo = preset.desde === desde && preset.hasta === hasta;
+              return (
+                <Link
+                  key={preset.id}
+                  href={`/finanzas?desde=${preset.desde}&hasta=${preset.hasta}`}
+                  className={`fin-preset${activo ? ' active' : ''}`}
+                >
+                  {preset.etiqueta}
+                </Link>
+              );
+            })}
+          </nav>
+          <form className="fin-date-bar" method="get" action="/finanzas">
+            <label>Desde<input type="date" name="desde" defaultValue={desde} /></label>
+            <label>Hasta<input type="date" name="hasta" defaultValue={hasta} /></label>
+            <button className="fin-boton" type="submit">Aplicar</button>
+          </form>
         </div>
-        <p className="fin-nota-pie">Taller no tiene fecha de cobro; su monto se muestra como dato de la orden. La ganancia de Instalaciones ya deriva de cobro, inversión y descuento de factura, así que no se suma como otro ingreso. Diferencia por conciliar: {quetzal(diferenciaInstalaciones)}.</p>
-      </article>
-    </section>
+      </header>
 
-    <section className="fin-grid" aria-label="Indicadores contables del periodo">
-      <article className="fin-card">
-        <h2>Importes por módulo</h2>
-        <p className="fin-nota-pie">Importe registrado en la fuente y monto publicado en contabilidad, por separado.</p>
-        <div className="fin-modulo-lista">
-          <div><span>Escuelas · consumos (operativo)</span><strong className="fin-mono">{quetzal(consumosEscolares)}</strong></div>
-          <div><span>Clientes individuales · liquidaciones</span><strong className="fin-mono">{quetzal(liquidadoClientes)} <small>fuente · {quetzal(ingresoLibroPorModulo.get('escuelas') ?? 0)} contabilizado</small></strong></div>
-          <div><span>Librería · ventas activas</span><strong className="fin-mono">{quetzal(ventasLibreria)} <small>fuente · {quetzal(ingresoLibroPorModulo.get('libreria') ?? 0)} contabilizado</small></strong></div>
-          <div><span>Instalaciones · cobros finalizados</span><strong className="fin-mono">{quetzal(cobradoInstalaciones)} <small>fuente · {quetzal(ingresoLibroPorModulo.get('instalacion') ?? 0)} contabilizado</small></strong></div>
-          <div><span>Taller · cobro registrado (fecha pendiente)</span><strong className="fin-mono">{quetzal(cobradoTaller)} <small>fuente · pendiente</small></strong></div>
-          {resumen.ingresosPorModulo.filter((fila) => fila.modulo === 'manual').map((fila) => <div key="manual"><span>Ingresos manuales contabilizados</span><strong className="fin-mono">{quetzal(fila.monto)}</strong></div>)}
-          <div><span>Total contabilizado en libro mayor</span><strong className="fin-mono">{quetzal(resumen.ingresosTotales)}</strong></div>
+      {errorCritico ? <p className="fin-aviso fin-error">No se pudieron cargar los datos contables del periodo. Inténtalo de nuevo.</p> : null}
+      {errorFuentes ? <p className="fin-aviso fin-error">Una o más fuentes operativas no pudieron cargarse por completo.</p> : null}
+
+      <DashboardSyncBanner
+        desde={desde}
+        hasta={hasta}
+        periodoAbierto={periodoAbierto}
+        pendientesIngreso={pendientesIngresoTotal}
+        montoPendienteIngreso={montoPendienteIngresoTotal}
+        pendientesCosto={instalacionesPeriodo.costosPendientes}
+        montoPendienteCosto={instalacionesPeriodo.montoPendienteCosto}
+        contabilizadosCount={contabilizadosPeriodoCount}
+      />
+
+      <section className="fin-kpi-grid" aria-label="Indicadores principales del periodo">
+        <article className="fin-kpi-card fin-kpi-ingreso">
+          <span className="fin-kpi-label">Total cobrado (periodo)</span>
+          <strong className="fin-kpi-value fin-mono">{quetzal(totalCobradoPeriodo)}</strong>
+          <div className="fin-kpi-foot">
+            <span>Libro Mayor: <b className="fin-mono">{quetzal(resumenLibro.ingresosTotales)}</b></span>
+          </div>
+        </article>
+
+        <article className="fin-kpi-card fin-kpi-costo">
+          <span className="fin-kpi-label">Invertido, costos y gastos</span>
+          <strong className="fin-kpi-value fin-mono">{quetzal(totalInvertidoYGastosPeriodo)}</strong>
+          <div className="fin-kpi-foot">
+            <span>Libro Mayor: <b className="fin-mono">{quetzal(resumenLibro.costos + resumenLibro.gastos)}</b></span>
+          </div>
+        </article>
+
+        <article className={`fin-kpi-card ${utilidadEstimadaPeriodo >= 0 ? 'fin-kpi-utilidad' : 'fin-kpi-alerta-card'}`}>
+          <span className="fin-kpi-label">Utilidad neta del periodo</span>
+          <strong className="fin-kpi-value fin-mono">{quetzal(utilidadEstimadaPeriodo)}</strong>
+          <div className="fin-kpi-foot">
+            <span>Contabilizada: <b className="fin-mono">{quetzal(resumenLibro.utilidadNeta)}</b></span>
+          </div>
+        </article>
+
+        <article className="fin-kpi-card fin-kpi-ahorro">
+          <span className="fin-kpi-label">Ahorro sugerido ({porcentaje}%)</span>
+          <strong className="fin-kpi-value fin-mono">{quetzal(ahorroSugeridoEstimado)}</strong>
+          <div className="fin-kpi-foot">
+            <span>Apartado: <b className="fin-mono">{quetzal(apartadoAcumulado)}</b></span>
+          </div>
+          <div className="fin-progress" aria-label={`Progreso de ahorro: ${progresoAhorro}%`}>
+            <span style={{ width: `${progresoAhorro}%` }} />
+          </div>
+        </article>
+      </section>
+
+      <section className="fin-card fin-inst-panel" aria-label="Resumen de Instalaciones en Finanzas">
+        <div className="fin-inst-top">
+          <div>
+            <span className="fin-eyebrow">INSTALACIONES · SINCRONIZADO POR FECHA DE FINALIZACIÓN</span>
+            <h2>Total cobrado e invertido</h2>
+            <p className="fin-subtexto">Comparación exacta entre el rango seleccionado y el acumulado histórico de Instalaciones.</p>
+          </div>
+          <Link href="/instalaciones/salidas" className="fin-boton-secundario">Abrir Instalaciones ↗</Link>
         </div>
-      </article>
-      <article className="fin-card">
-        <h2>Costos y gastos</h2>
-        <div className="fin-kpi"><span>Costos registrados en fuente · Instalaciones</span><strong className="fin-mono">{quetzal(invertidoInstalaciones)}</strong></div>
-        <div className="fin-kpi" style={{ marginTop: 10 }}><span>Costos contabilizados</span><strong className="fin-mono">{quetzal(resumen.costos)}</strong></div>
-        {costoLibroPorModulo.size > 0 ? <div className="fin-modulo-lista" style={{ marginTop: 10 }}>
-          {resumen.costosPorModulo.map((fila) => <div key={`costo-${fila.modulo}`}><span>{ETIQUETAS_MODULO[fila.modulo] ?? fila.modulo}</span><strong className="fin-mono">{quetzal(fila.monto)}</strong></div>)}
-        </div> : null}
-        <div className="fin-kpi" style={{ marginTop: 12 }}><span>Gastos</span><strong className="fin-mono">{quetzal(resumen.gastos)}</strong></div>
-      </article>
-      <article className="fin-card">
-        <h2>Utilidad neta contabilizada</h2>
-        <div className={`fin-kpi ${resumen.utilidadNeta >= 0 ? 'fin-kpi-ok' : 'fin-kpi-alerta'}`}>
-          <span>Resultado del periodo</span>
-          <strong className="fin-mono">{quetzal(resumen.utilidadNeta)}</strong>
-          <small>Ingresos menos costos y gastos contabilizados.</small>
+
+        <div className="fin-inst-cols">
+          <div className="fin-inst-box fin-inst-box-primary">
+            <div className="fin-inst-box-head">
+              <h3>Periodo seleccionado</h3>
+              <span>{instalacionesPeriodo.finalizadas} {instalacionesPeriodo.finalizadas === 1 ? 'orden finalizada' : 'órdenes finalizadas'}</span>
+            </div>
+            <div className="fin-inst-metrics">
+              <div><small>Total cobrado</small><strong className="fin-mono">{quetzal(instalacionesPeriodo.cobrado)}</strong></div>
+              <div><small>Total invertido</small><strong className="fin-mono">{quetzal(instalacionesPeriodo.invertido)}</strong></div>
+              <div><small>Desc. factura (5%)</small><strong className="fin-mono">{quetzal(instalacionesPeriodo.descuentoFactura)}</strong></div>
+              <div className="fin-inst-net"><small>Ganancia neta</small><strong className="fin-mono">{quetzal(instalacionesPeriodo.ganancia)}</strong></div>
+            </div>
+            <div className="fin-inst-sync-meta">
+              <div className="fin-progress fin-progress-sm"><span style={{ width: `${pctCobrosSync}%` }} /></div>
+              <small>
+                Libro Mayor: <b>{instalacionesPeriodo.ingresosContabilizados}/{instalacionesPeriodo.ingresosContabilizados + instalacionesPeriodo.ingresosPendientes}</b> cobros ·{' '}
+                <b>{instalacionesPeriodo.costosContabilizados}/{instalacionesPeriodo.costosContabilizados + instalacionesPeriodo.costosPendientes}</b> costos
+              </small>
+            </div>
+          </div>
+
+          <div className="fin-inst-box">
+            <div className="fin-inst-box-head">
+              <h3>Acumulado histórico</h3>
+              <span>{instalacionesHistorico.finalizadas} finalizadas · {salidasActivasCount} activas · {salidasPendientesCobroCount} por cobrar</span>
+            </div>
+            <div className="fin-inst-metrics">
+              <div><small>Total cobrado</small><strong className="fin-mono">{quetzal(instalacionesHistorico.cobrado)}</strong></div>
+              <div><small>Total invertido</small><strong className="fin-mono">{quetzal(instalacionesHistorico.invertido)}</strong></div>
+              <div><small>Desc. factura (5%)</small><strong className="fin-mono">{quetzal(instalacionesHistorico.descuentoFactura)}</strong></div>
+              <div className="fin-inst-net"><small>Ganancia neta</small><strong className="fin-mono">{quetzal(instalacionesHistorico.ganancia)}</strong></div>
+            </div>
+            <div className="fin-inst-sync-meta">
+              <small>
+                Coincide con los totales de <b>Órdenes de trabajo</b> en Instalaciones.{' '}
+                {instalacionesHistorico.ingresosPendientes > 0 ? (
+                  <Link href={`/finanzas?desde=2025-01-01&hasta=${hoy}`}>Ver histórico →</Link>
+                ) : null}
+              </small>
+            </div>
+          </div>
         </div>
-      </article>
-      <article className="fin-card">
-        <h2>Apartado de ahorro</h2>
-        <div className="fin-kpi fin-kpi-ok"><span>Sugerido al {resumen.porcentajeAhorro}% de la utilidad neta</span><strong className="fin-mono">{quetzal(resumen.ahorroSugerido)}</strong></div>
-        <div className="fin-kpi" style={{ marginTop: 12 }}><span>Apartado acumulado registrado</span><strong className="fin-mono">{quetzal(apartadoAcumulado)}</strong></div>
-      </article>
-    </section>
+      </section>
 
-    <section className="fin-grid" aria-label="Herramientas del periodo">
-      <PanelAhorro porcentaje={porcentaje} hoy={hoy} />
-    </section>
+      <section className="fin-modules-grid" aria-label="Resumen por módulo">
+        <article className="fin-mod-card">
+          <div className="fin-mod-card-head">
+            <span className="fin-mod-badge fin-mod-clientes">Clientes</span>
+            <small>{liquidaciones.length} {liquidaciones.length === 1 ? 'pago' : 'pagos'}</small>
+          </div>
+          <h3>Liquidaciones de clientes</h3>
+          <strong className="fin-mod-amount fin-mono">{quetzal(liquidacionesTotal)}</strong>
+          <div className="fin-mod-meta">
+            <span>Libro Mayor: <b className="fin-mono">{quetzal(ingresoLibroPorModulo.get('escuelas') ?? 0)}</b></span>
+            {liqPendientes > 0 ? <span className="fin-pill fin-pill-warn">{liqPendientes} pend.</span> : null}
+          </div>
+        </article>
 
-    <section className="fin-grid" aria-label="Detalle del ahorro y vencimientos">
-      <article className="fin-card">
-        <h2>Apartados recientes</h2>
-        {apartados.length ? <div className="fin-tabla-wrap"><table className="fin-tabla">
-          <thead><tr><th>Fecha</th><th>Descripción</th><th>Monto</th></tr></thead>
-          <tbody>{apartados.map((fila) => <tr key={fila.id}><td className="fin-mono">{fila.fecha}</td><td>{fila.descripcion}</td><td className="fin-mono">{quetzal(fila.monto)}</td></tr>)}</tbody>
-        </table></div> : <p className="fin-vacio">Todavía no hay apartados de ahorro registrados.</p>}
-      </article>
-      <article className="fin-card">
-        <h2>Próximos vencimientos de gastos fijos</h2>
-        {vencimientos.length ? <div className="fin-tabla-wrap"><table className="fin-tabla">
-          <thead><tr><th>Gasto</th><th>Periodicidad</th><th>Vence</th><th>Monto</th></tr></thead>
-          <tbody>{vencimientos.map((fila) => <tr key={fila.gasto.id}><td>{fila.gasto.descripcion}</td><td>{fila.gasto.periodicidad}</td><td className="fin-mono">{fila.fecha}</td><td className="fin-mono">{quetzal(fila.gasto.monto)}</td></tr>)}</tbody>
-        </table></div> : <p className="fin-vacio">No hay gastos fijos activos con vencimientos próximos.</p>}
-      </article>
-    </section>
+        <article className="fin-mod-card">
+          <div className="fin-mod-card-head">
+            <span className="fin-mod-badge fin-mod-escuelas">Escuelas</span>
+            <small>{consumosVigentes.length} consumos</small>
+          </div>
+          <h3>Consumos operativos</h3>
+          <strong className="fin-mod-amount fin-mono">{quetzal(consumosEscolaresTotal)}</strong>
+          <div className="fin-mod-meta">
+            <span>Actividad contra presupuesto escolar</span>
+          </div>
+        </article>
 
-    <p className="fin-aviso fin-nota">{MENSAJE_IVA_PENDIENTE}</p>
-    <p className="fin-nota-pie">Los informes usan únicamente asientos contabilizados e inmutables; cualquier corrección se hace con reversión. El catálogo y la presentación de la reserva de ahorro siguen pendientes de validación por contador colegiado, y el acceso a Finanzas queda limitado a administración tanto en la barra de módulos como en el servidor.</p>
-  </div>;
+        <article className="fin-mod-card">
+          <div className="fin-mod-card-head">
+            <span className="fin-mod-badge fin-mod-libreria">Librería</span>
+            <small>{ventasActivas.length} ventas</small>
+          </div>
+          <h3>Ventas de librería</h3>
+          <strong className="fin-mod-amount fin-mono">{quetzal(ventasLibreriaTotal)}</strong>
+          <div className="fin-mod-meta">
+            <span>Libro Mayor: <b className="fin-mono">{quetzal(ingresoLibroPorModulo.get('libreria') ?? 0)}</b></span>
+            {ventasPendientes > 0 ? <span className="fin-pill fin-pill-warn">{ventasPendientes} pend.</span> : null}
+          </div>
+        </article>
+
+        <article className="fin-mod-card">
+          <div className="fin-mod-card-head">
+            <span className="fin-mod-badge fin-mod-manual">Manual</span>
+            <Link href="/finanzas/contabilidad" className="fin-inline-link">Libro Mayor ↗</Link>
+          </div>
+          <h3>Otros ingresos y costos</h3>
+          <strong className="fin-mod-amount fin-mono">{quetzal(otrosIngresosTotal)}</strong>
+          <div className="fin-mod-meta">
+            <span>Costos manuales: <b className="fin-mono">{quetzal(costosManualesTotal)}</b></span>
+            <span>Gastos: <b className="fin-mono">{quetzal(resumenLibro.gastos)}</b></span>
+            {(costoLibroPorModulo.get('instalacion') ?? 0) > 0 ? (
+              <span>Costo Inst. en mayor: <b className="fin-mono">{quetzal(costoLibroPorModulo.get('instalacion') ?? 0)}</b></span>
+            ) : null}
+          </div>
+        </article>
+      </section>
+
+      <DashboardMovimientos filas={movimientos} />
+
+      <section className="fin-secondary-grid" aria-label="Ahorro y vencimientos">
+        <div className="fin-secondary-col">
+          <PanelAhorro porcentaje={porcentaje} hoy={hoy} />
+          <article className="fin-card">
+            <h2>Apartados recientes</h2>
+            {apartados.length ? (
+              <div className="fin-tabla-wrap">
+                <table className="fin-tabla">
+                  <thead><tr><th>Fecha</th><th>Descripción</th><th className="fin-num">Monto</th></tr></thead>
+                  <tbody>
+                    {apartados.map((fila) => (
+                      <tr key={fila.id}>
+                        <td className="fin-mono">{fechaCorta(fila.fecha)}</td>
+                        <td>{fila.descripcion}</td>
+                        <td className="fin-mono fin-num">{quetzal(fila.monto)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : <p className="fin-vacio">Todavía no hay apartados de ahorro registrados.</p>}
+          </article>
+        </div>
+
+        <article className="fin-card">
+          <div className="fin-card-head-row">
+            <h2>Próximos vencimientos</h2>
+            <Link href="/finanzas/gastos-fijos" className="fin-inline-link">Gestionar ↗</Link>
+          </div>
+          {vencimientos.length ? (
+            <div className="fin-tabla-wrap">
+              <table className="fin-tabla">
+                <thead><tr><th>Gasto</th><th>Frecuencia</th><th>Vence</th><th className="fin-num">Monto</th></tr></thead>
+                <tbody>
+                  {vencimientos.map((item) => (
+                    <tr key={item.gasto.id}>
+                      <td>{item.gasto.descripcion}</td>
+                      <td>{item.gasto.periodicidad}</td>
+                      <td className="fin-mono">{fechaCorta(item.fecha)}</td>
+                      <td className="fin-mono fin-num">{quetzal(item.gasto.monto)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : <p className="fin-vacio">No hay gastos fijos activos con vencimientos próximos.</p>}
+        </article>
+      </section>
+
+      <footer className="fin-dash-footer">
+        <p className="fin-aviso fin-nota">{MENSAJE_IVA_PENDIENTE}</p>
+        {tallerPeriodoCount > 0 ? (
+          <p className="fin-nota-pie">
+            Referencia externa: Taller funciona por separado y no se incluye en la contabilidad ni en los totales de Finanzas ({tallerPeriodoCount} {tallerPeriodoCount === 1 ? 'orden entregada' : 'órdenes entregadas'} en el rango por {quetzal(tallerPeriodoTotal)}).
+          </p>
+        ) : null}
+      </footer>
+    </div>
+  );
 }
