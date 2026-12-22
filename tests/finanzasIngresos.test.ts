@@ -1,0 +1,270 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  MODULOS_INGRESO,
+  baseOrigenId,
+  sincronizarIngresoPorEvento,
+  sincronizarIngresosPorRango,
+  validarRango,
+  type AdaptadorIngresos,
+  type AsientoIngreso,
+  type IngresoParaRegistrar,
+  type LiquidacionFuente,
+  type SalidaFuente,
+  type VentaFuente,
+} from "../src/lib/finanzasIngresos";
+
+interface EstadoMock {
+  liquidaciones: LiquidacionFuente[];
+  ventas: VentaFuente[];
+  salidas: SalidaFuente[];
+  asientos: AsientoIngreso[];
+  registrados: IngresoParaRegistrar[];
+  reversiones: Array<{ asientoId: number; fecha: string; motivo: string }>;
+  publicaciones: number[];
+}
+
+function estadoInicial(): EstadoMock {
+  return {
+    liquidaciones: [{ id: 11, fecha: "2026-12-20", monto: 150.5, descripcion: "Abono de colegiado" }],
+    ventas: [{ id: 22, numero: "V-22", total: 80, estado: "activa", creado_en: "2026-12-20T10:00:00-06:00" }],
+    salidas: [{
+      id: 33,
+      numero: "OT-33",
+      fecha_fin: "2026-12-20",
+      estado: "finalizada",
+      cobrado: 300,
+      invertido: 100,
+      ganancia: 200,
+    }],
+    asientos: [],
+    registrados: [],
+    reversiones: [],
+    publicaciones: [],
+  };
+}
+
+function crearAdaptadorMock(estado: EstadoMock): AdaptadorIngresos {
+  const siguienteId = () => estado.asientos.reduce((maximo, asiento) => Math.max(maximo, asiento.id), 0) + 1;
+
+  return {
+    async liquidaciones() { return [...estado.liquidaciones]; },
+    async ventas() { return [...estado.ventas]; },
+    async salidas() { return [...estado.salidas]; },
+    async liquidacionPorId(id) { return estado.liquidaciones.find((fila) => fila.id === id) ?? null; },
+    async ventaPorId(id) { return estado.ventas.find((fila) => fila.id === id) ?? null; },
+    async salidaPorId(id) { return estado.salidas.find((fila) => fila.id === id) ?? null; },
+    async cuentas() { return { "1.01": 101, "4.01": 401 }; },
+    async asientos() { return [...estado.asientos]; },
+
+    async registrar(ingreso) {
+      const asiento: AsientoIngreso = {
+        id: siguienteId(),
+        fecha: ingreso.fecha,
+        descripcion: ingreso.descripcion,
+        origenModulo: ingreso.origenModulo,
+        origenId: ingreso.origenId,
+        estado: "contabilizado",
+        reversaDeId: null,
+      };
+      estado.asientos.push(asiento);
+      estado.registrados.push(ingreso);
+      return asiento.id;
+    },
+
+    async publicar(asientoId) {
+      estado.publicaciones.push(asientoId);
+      const asiento = estado.asientos.find((item) => item.id === asientoId);
+      if (!asiento) throw new Error("El asiento no existe.");
+      asiento.estado = "contabilizado";
+    },
+
+    async revertir(asientoId, fecha, motivo) {
+      const original = estado.asientos.find((asiento) => asiento.id === asientoId);
+      if (!original || original.estado !== "contabilizado") throw new Error("Solo se revierte un asiento contabilizado.");
+      const reversa: AsientoIngreso = {
+        id: siguienteId(),
+        fecha,
+        descripcion: `Reversión de asiento ${asientoId}: ${motivo}`,
+        origenModulo: "manual",
+        origenId: `reversa:${asientoId}`,
+        estado: "contabilizado",
+        reversaDeId: asientoId,
+      };
+      estado.asientos.push(reversa);
+      estado.reversiones.push({ asientoId, fecha, motivo });
+      return reversa.id;
+    },
+  };
+}
+
+const opciones = { desde: "2026-12-01", hasta: "2026-12-31", fechaReversion: "2026-12-21" };
+
+test("sincroniza los tres módulos una sola vez y es idempotente", async () => {
+  const estado = estadoInicial();
+  const adaptador = crearAdaptadorMock(estado);
+
+  const primero = await sincronizarIngresosPorRango(adaptador, opciones);
+  assert.equal(primero.registros, 3);
+  assert.equal(primero.reversiones, 0);
+  assert.deepEqual(
+    new Set(estado.registrados.map((ingreso) => ingreso.origenBase)),
+    new Set([
+      baseOrigenId("escuelas", 11),
+      baseOrigenId("libreria", 22),
+      baseOrigenId("instalacion", 33),
+    ]),
+  );
+  assert.equal(new Set(estado.registrados.map((ingreso) => ingreso.origenId)).size, 3);
+
+  for (const ingreso of estado.registrados) {
+    assert.equal(ingreso.moneda, "GTQ");
+    assert.equal(ingreso.tratamientoIva, "no-separable");
+    assert.deepEqual(ingreso.partidas.map((partida) => partida.cuentaCodigo), ["1.01", "4.01"]);
+    const debe = ingreso.partidas.reduce((total, partida) => total + partida.debe, 0);
+    const haber = ingreso.partidas.reduce((total, partida) => total + partida.haber, 0);
+    assert.equal(debe, ingreso.monto);
+    assert.equal(haber, ingreso.monto);
+  }
+
+  const segundo = await sincronizarIngresosPorRango(adaptador, opciones);
+  assert.equal(segundo.registros, 0);
+  assert.equal(segundo.reversiones, 0);
+  assert.equal(segundo.omitidos, 3);
+  assert.equal(estado.registrados.length, 3);
+  assert.equal(estado.asientos.filter((asiento) => asiento.origenModulo !== "manual").length, 3);
+});
+
+test("Taller queda fuera de los módulos de ingreso", () => {
+  assert.deepEqual(MODULOS_INGRESO, ["escuelas", "libreria", "instalacion"]);
+  assert.ok(!(MODULOS_INGRESO as readonly string[]).includes("taller"));
+});
+
+test("una venta anulada revierte el asiento sin editarlo", async () => {
+  const estado = estadoInicial();
+  const adaptador = crearAdaptadorMock(estado);
+  await sincronizarIngresosPorRango(adaptador, opciones);
+  const original = estado.asientos.find((asiento) => asiento.origenId.startsWith("libreria:venta:"));
+  assert.ok(original);
+
+  estado.ventas[0]!.estado = "anulada";
+  const anulacion = await sincronizarIngresosPorRango(adaptador, opciones);
+  assert.equal(anulacion.reversiones, 1);
+  assert.equal(anulacion.registros, 0);
+  assert.deepEqual(estado.reversiones.map((reversa) => reversa.asientoId), [original.id]);
+  assert.equal(original.estado, "contabilizado");
+  assert.ok(estado.asientos.some((asiento) => asiento.origenId === `reversa:${original.id}`));
+
+  const repeticion = await sincronizarIngresosPorRango(adaptador, opciones);
+  assert.equal(repeticion.reversiones, 0);
+  assert.equal(repeticion.registros, 0);
+});
+
+test("un cambio de importe crea una nueva versión y vuelve a ser idempotente", async () => {
+  const estado = estadoInicial();
+  const adaptador = crearAdaptadorMock(estado);
+  await sincronizarIngresosPorRango(adaptador, opciones);
+
+  estado.ventas[0]!.total = 95;
+  const cambio = await sincronizarIngresosPorRango(adaptador, opciones);
+  assert.equal(cambio.reversiones, 1);
+  assert.equal(cambio.registros, 1);
+
+  const versiones = estado.registrados
+    .filter((ingreso) => ingreso.origenBase === baseOrigenId("libreria", 22))
+    .map((ingreso) => ingreso.origenId);
+  assert.equal(versiones.length, 2);
+  assert.match(versiones[0]!, /:v1:/);
+  assert.match(versiones[1]!, /:v2:/);
+
+  const repeticion = await sincronizarIngresosPorRango(adaptador, opciones);
+  assert.equal(repeticion.registros, 0);
+  assert.equal(repeticion.reversiones, 0);
+  assert.equal(repeticion.omitidos, 3);
+});
+
+test("una liquidación eliminada revierte su ingreso al sincronizar el rango", async () => {
+  const estado = estadoInicial();
+  const adaptador = crearAdaptadorMock(estado);
+  await sincronizarIngresosPorRango(adaptador, opciones);
+  const original = estado.asientos.find((asiento) => asiento.origenId.startsWith("escuelas:liquidacion:"));
+  assert.ok(original);
+
+  estado.liquidaciones = [];
+  const eliminacion = await sincronizarIngresosPorRango(adaptador, opciones);
+  assert.equal(eliminacion.reversiones, 1);
+  assert.equal(eliminacion.registros, 0);
+  assert.deepEqual(estado.reversiones.map((reversa) => reversa.asientoId), [original.id]);
+
+  const repeticion = await sincronizarIngresosPorRango(adaptador, opciones);
+  assert.equal(repeticion.reversiones, 0);
+  assert.equal(repeticion.registros, 0);
+});
+
+test("el evento de instalación solo contabiliza salida finalizada con cobro", async () => {
+  const estado = estadoInicial();
+  const adaptador = crearAdaptadorMock(estado);
+  estado.salidas[0]!.estado = "pendiente_cobro";
+
+  const pendiente = await sincronizarIngresoPorEvento(adaptador, { modulo: "instalacion", id: 33, fechaReversion: "2026-12-21" });
+  assert.equal(pendiente.registros, 0);
+  assert.equal(estado.registrados.length, 0);
+
+  estado.salidas[0]!.estado = "finalizada";
+  cobro(estado, 450);
+  const cobrado = await sincronizarIngresoPorEvento(adaptador, { modulo: "instalacion", id: 33, fechaReversion: "2026-12-21" });
+  assert.equal(cobrado.registros, 1);
+  assert.equal(estado.registrados[0]!.monto, 450);
+  assert.equal(estado.registrados[0]!.origenBase, baseOrigenId("instalacion", 33));
+
+  const repeticion = await sincronizarIngresoPorEvento(adaptador, { modulo: "instalacion", id: 33, fechaReversion: "2026-12-21" });
+  assert.equal(repeticion.registros, 0);
+  assert.equal(repeticion.omitidos, 1);
+});
+
+function cobro(estado: EstadoMock, monto: number) {
+  estado.salidas[0]!.cobrado = monto;
+}
+
+test("rechaza rangos inválidos", () => {
+  assert.match(validarRango("2026-12-31", "2026-12-01") ?? "", /posterior/);
+  assert.match(validarRango("20/12/2026", "2026-12-31") ?? "", /válido/);
+});
+
+test("un cambio solo de fecha o descripcion crea nueva version trazable", async () => {
+  const estado = estadoInicial();
+  const adaptador = crearAdaptadorMock(estado);
+  await sincronizarIngresosPorRango(adaptador, opciones);
+
+  estado.liquidaciones[0]!.fecha = "2026-12-22";
+  estado.liquidaciones[0]!.descripcion = "Abono corregido";
+  const cambio = await sincronizarIngresosPorRango(adaptador, opciones);
+  assert.equal(cambio.reversiones, 1);
+  assert.equal(cambio.registros, 1);
+
+  const vigente = estado.registrados.find((ingreso) => ingreso.origenBase === baseOrigenId("escuelas", 11) && ingreso.fecha === "2026-12-22");
+  assert.ok(vigente);
+  assert.match(vigente.descripcion, /Abono corregido/);
+
+  const repeticion = await sincronizarIngresosPorRango(adaptador, opciones);
+  assert.equal(repeticion.registros, 0);
+  assert.equal(repeticion.reversiones, 0);
+});
+
+test("anulacion de libreria por evento revierte el asiento contabilizado", async () => {
+  const estado = estadoInicial();
+  const adaptador = crearAdaptadorMock(estado);
+  await sincronizarIngresoPorEvento(adaptador, { modulo: "libreria", id: 22, fechaReversion: "2026-12-21" });
+  const original = estado.asientos.find((asiento) => asiento.origenId.startsWith("libreria:venta:"));
+  assert.ok(original);
+
+  estado.ventas[0]!.estado = "anulada";
+  const anulacion = await sincronizarIngresoPorEvento(adaptador, { modulo: "libreria", id: 22, fechaReversion: "2026-12-21" });
+  assert.equal(anulacion.reversiones, 1);
+  assert.equal(anulacion.registros, 0);
+  assert.deepEqual(estado.reversiones.map((reversa) => reversa.asientoId), [original.id]);
+
+  const repeticion = await sincronizarIngresoPorEvento(adaptador, { modulo: "libreria", id: 22, fechaReversion: "2026-12-21" });
+  assert.equal(repeticion.reversiones, 0);
+  assert.equal(repeticion.registros, 0);
+});

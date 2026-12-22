@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { buildClientStatementPdf } from '@/lib/clientStatementPdf';
+import { notificarIngresoFinanzas } from '@/lib/finanzasEventos';
 import {
   REPORT_TYPES,
   reportTypeLabel,
@@ -293,19 +294,25 @@ export default function AdminClients() {
       return;
     }
     setBusy(true);
-    const { error: insertError } = await db.from('liquidaciones_clientes').insert({
+    const { data: insertada, error: insertError } = await db.from('liquidaciones_clientes').insert({
       cliente_id: selected,
       fecha: data.get('fecha'),
       monto,
       descripcion: String(data.get('descripcion') || 'Liquidación'),
-    });
+    }).select('id').single();
     setBusy(false);
     if (insertError) {
       setError(insertError.message);
       return;
     }
+    const liquidacionId = Number(insertada?.id);
+    const aviso = Number.isSafeInteger(liquidacionId) && liquidacionId > 0
+      ? await notificarIngresoFinanzas(db, 'escuelas', liquidacionId)
+      : 'Finanzas no pudo identificar la liquidación registrada.';
     form.reset();
-    setNotice('Liquidación registrada y descontada de la deuda.');
+    setNotice(aviso
+      ? `Liquidación registrada y descontada de la deuda. ${aviso}`
+      : 'Liquidación registrada y descontada de la deuda.');
     await load();
   }
 
@@ -353,7 +360,8 @@ export default function AdminClients() {
       setError(result.error.message);
       return;
     }
-    setNotice('Movimiento actualizado.');
+    const aviso = isConsumption ? null : await notificarIngresoFinanzas(db, 'escuelas', row.id);
+    setNotice(aviso ? `Movimiento actualizado. ${aviso}` : 'Movimiento actualizado.');
     await load();
   }
 
@@ -370,7 +378,8 @@ export default function AdminClients() {
       setError(result.error.message);
       return;
     }
-    setNotice('Movimiento eliminado.');
+    const aviso = kind === 'consumo' ? null : await notificarIngresoFinanzas(db, 'escuelas', id);
+    setNotice(aviso ? `Movimiento eliminado. ${aviso}` : 'Movimiento eliminado.');
     await load();
   }
 

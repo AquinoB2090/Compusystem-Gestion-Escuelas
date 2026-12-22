@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { notificarIngresoFinanzas } from '@/lib/finanzasEventos';
 import OrderDetails from './order-details';
 
 export type InstallationOuting = {
@@ -141,7 +142,8 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
       .eq('id', outing.id).eq('estado', 'activa').select(outingColumns).single();
     if (finishError) { setError(`No se pudo finalizar esta instalación. ${finishError.message}`); setBusy(false); return; }
     setOutings(current => current.map(item => item.id === outing.id ? data as InstallationOuting : item));
-    setFinishingId(null); setNotice(`Instalación de ${outing.lugar} finalizada.`); setBusy(false);
+    const aviso = await notificarIngresoFinanzas(supabase, 'instalacion', outing.id);
+    setFinishingId(null); setNotice(aviso ? `Instalación de ${outing.lugar} finalizada. ${aviso}` : `Instalación de ${outing.lugar} finalizada.`); setBusy(false);
   }
 
   async function editOuting(event: FormEvent<HTMLFormElement>, outing: InstallationOuting) {
@@ -163,7 +165,7 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
     if (pendingError) { setError(`No se pudo preparar los equipos de la orden. ${pendingError.message}`); setBusy(false); return; }
     const { data, error: saveError } = await supabase.from('instalaciones_salidas').update({ estado: 'finalizada', cobrado: Number(form.get('cobrado')), factura: form.get('factura') === 'on' }).eq('id', outing.id).eq('estado', 'pendiente_cobro').select(outingColumns).single();
     if (saveError) { setError(`No se pudo registrar el cobro. ${saveError.message}`); setBusy(false); return; }
-    setOutings(current => current.map(item => item.id === outing.id ? data as InstallationOuting : item)); setCollectingId(null); setNotice('Cobro registrado; orden finalizada.'); setBusy(false);
+    setOutings(current => current.map(item => item.id === outing.id ? data as InstallationOuting : item)); const aviso = await notificarIngresoFinanzas(supabase, 'instalacion', outing.id); setCollectingId(null); setNotice(aviso ? `Cobro registrado; orden finalizada. ${aviso}` : 'Cobro registrado; orden finalizada.'); setBusy(false);
   }
 
   function editFields(outing: InstallationOuting) {

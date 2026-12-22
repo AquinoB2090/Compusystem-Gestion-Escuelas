@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ModuleNavbar from '../ui/ModuleNavbar';
 import { createClient } from '@/lib/supabase/server';
@@ -71,7 +72,7 @@ export default async function ControlPage() {
       </header>
       <section className="control-grid" aria-label="Indicadores por módulo">
         <article className="control-card control-school">
-          <div className="control-card-top"><span className="control-icon">▦</span><span className="control-module">LIBRERÍA</span><a href="/">Abrir módulo <span aria-hidden="true">↗</span></a></div>
+          <div className="control-card-top"><span className="control-icon">▦</span><span className="control-module">LIBRERÍA</span><Link href="/">Abrir módulo <span aria-hidden="true">↗</span></Link></div>
           <h2>Escuelas y maestros</h2>
           {schoolError ? <p className="control-error">No se pudieron cargar todos los indicadores.</p> : <>
             <div className="control-stats"><div><b>{schools.count ?? 0}</b><span>Escuelas activas</span></div><div><b>{teachers.count ?? 0}</b><span>Maestros activos</span></div></div>
