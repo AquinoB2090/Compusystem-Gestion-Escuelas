@@ -211,3 +211,60 @@
 }
 .installation-start-card .installation-primary-link{display:inline-flex;align-items:center;gap:8px;margin-top:9px}
 @media(max-width:600px){.quote-draft-card{padding:14px}.quote-item-row{grid-template-columns:minmax(0,1fr) 58px;gap:10px;padding:12px}.quote-item-price{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;min-width:0;text-align:left}.quote-item-price small{max-width:65%}.quote-item-price small input{max-width:190px;text-align:left}.quote-item-price>b{font-size:15px}.quote-item-margin{max-width:none}.quote-download-actions{grid-template-columns:1fr}.installation-start-card .installation-primary-link{width:fit-content}}
+
+/* Keep every Installation screen inside narrow phone viewports. */
+@media(max-width:700px){
+  .installation-app .installation-main,
+  .installation-app .installation-main-inner,
+  .installation-app .installation-main-inner>*{box-sizing:border-box;min-width:0;max-width:100%}
+  .installation-app .installation-main-inner>*{width:100%}
+  .installation-app :is(.outing-list,.outing-card,.quote-workspace,.quote-chat-card,.quote-draft-card,.equipment-grid,.equipment-card,.price-grid,.price-card,.report-summary,.report-table){min-width:0;max-width:100%}
+  .installation-app :is(form,input,select,textarea,button){box-sizing:border-box;max-width:100%;min-width:0}
+
+  /* Orders list: action buttons were staying inline and widening each card. */
+  .installation-app .outing-card-heading,
+  .installation-app .outing-card-heading>div{min-width:0;max-width:100%}
+  .installation-app .outing-card-heading>div>div{flex:1 1 auto;min-width:0}
+  .installation-app .outing-card-heading small{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+  .installation-app .outing-card .outing-edit-button{display:flex;align-items:center;justify-content:center;width:100%;min-width:0;margin-right:0;margin-left:0;text-align:center}
+  .installation-app .outing-card .outing-active-actions{width:100%;min-width:0}
+  .installation-app .outing-card-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .installation-app .outing-card-metrics>span{min-width:0;overflow-wrap:anywhere}
+  .installation-app .outing-history-heading{align-items:flex-start}
+
+  /* Quote, price, equipment and report grids must use shrinkable tracks. */
+  .installation-app .quote-workspace,
+  .installation-app .quote-customer-fields,
+  .installation-app .quote-product-grid,
+  .installation-app .price-toolbar,
+  .installation-app .equipment-filters,
+  .installation-app .equipment-grid,
+  .installation-app .report-filters,
+  .installation-app .report-summary{grid-template-columns:minmax(0,1fr)}
+  .installation-app .quote-filters{grid-template-columns:minmax(0,1fr)}
+  .installation-app .quote-filters label:first-child{grid-column:auto}
+  .installation-app .quote-item-row{grid-template-columns:minmax(0,1fr) 56px}
+  .installation-app .quote-item-name,
+  .installation-app .quote-item-price,
+  .installation-app .price-card,
+  .installation-app .equipment-card{overflow-wrap:anywhere}
+  .installation-app .quote-item-price{grid-column:1/-1;min-width:0}
+  .installation-app .price-toolbar>*{grid-column:auto;min-width:0}
+  .installation-app .price-toolbar .price-search{grid-column:auto}
+  .installation-app .equipment-filters label:first-child{grid-column:auto}
+  .installation-app .report-totals article{min-width:0;flex:1 1 130px}
+  .installation-app .report-table>div{grid-template-columns:minmax(0,1fr)}
+  .installation-app .report-table>div strong,
+  .installation-app .report-table>div small{grid-column:auto;overflow-wrap:anywhere}
+}
+
+@media(max-width:380px){
+  .installation-app .installation-main{padding-right:10px;padding-left:10px}
+  .installation-app .outing-panel,
+  .installation-app .outing-history,
+  .installation-app .outing-card,
+  .installation-app .quote-draft-card,
+  .installation-app .quote-chat-card{padding:11px}
+  .installation-app .outing-summary{grid-template-columns:minmax(0,1fr)}
+  .installation-app .outing-card-metrics{grid-template-columns:minmax(0,1fr)}
+}
