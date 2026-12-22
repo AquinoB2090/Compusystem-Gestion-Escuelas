@@ -15,8 +15,12 @@ export default function DocumentsInbox(){
   const supabase=useMemo(()=>createClient(),[]);
   const [documents,setDocuments]=useState<DocumentRow[]>([]);const [providers,setProviders]=useState<Provider[]>([]);const [signed,setSigned]=useState<Record<number,string>>({});const [providerId,setProviderId]=useState('');const [loading,setLoading]=useState(true);const [busy,setBusy]=useState(false);const [signing,setSigning]=useState<number|null>(null);const [error,setError]=useState('');const [notice,setNotice]=useState('');
   async function load(silent=false){if(!silent){setLoading(true);setError('');}const [docsResult,providersResult]=await Promise.all([supabase.from('documentos').select('id,origen,proveedor_id,storage_path,nombre_archivo,mime,estado,error,recibido_en,procesando_desde,intentos').order('recibido_en',{ascending:false}),supabase.from('proveedores').select('id,nombre').eq('activo',true).order('nombre')]);if(docsResult.error){setError('No se pudo cargar la bandeja de documentos.');setDocuments([]);setLoading(false);return;}setDocuments((docsResult.data||[]) as DocumentRow[]);if(!providersResult.error)setProviders(providersResult.data||[]);setLoading(false);}
+  // Initial request is deliberately mount-only; load captures the stable client.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(()=>{void load();},[]);
   // El procesador responde de inmediato y trabaja en segundo plano: sondeamos el estado.
+  // Document status controls polling; load captures the stable client.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(()=>{if(!documents.some((item)=>item.estado==='pendiente'||item.estado==='procesando'))return;const timer=setInterval(()=>{void load(true);},5000);return ()=>clearInterval(timer);},[documents]);
 
   async function upload(event:React.FormEvent<HTMLFormElement>){event.preventDefault();const form=event.currentTarget;const data=new FormData(form);const file=data.get('archivo');if(!(file instanceof File)||file.size===0){setError('Selecciona un PDF o una imagen.');return;}if(!acceptedTypes.includes(file.type)){setError('El formato permitido es PDF, JPG, PNG o WebP.');return;}if(file.size>maxBytes){setError('El archivo debe pesar 150 MB o menos.');return;}setBusy(true);setError('');setNotice('');

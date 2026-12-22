@@ -62,6 +62,7 @@ export default function PricesCatalog({ role }: { role: 'admin' | 'ventas' }) {
     setQuoteItems(readQuoteDraft());
     void load();
     return subscribeQuoteDraft((items) => setQuoteItems((current) => JSON.stringify(current) === JSON.stringify(items) ? current : items));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- initial catalog data is fetched once on mount.
   }, []);
 
   const visibleRows = rows.filter((row) => {

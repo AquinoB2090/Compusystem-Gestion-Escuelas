@@ -1,5 +1,7 @@
 'use client';
 
+import Image from 'next/image';
+
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useLibraryFeedback } from './feedback';
@@ -51,7 +53,7 @@ export default function PendingInvoicesSection({onDone}:{onDone:()=>void}){
           <label className="library-pending-image">Imagen del producto *
             <div className="library-pending-image-preview">
               {item.imagen_path
-                ? <img src={imageUrl(item.imagen_thumb_path||item.imagen_path)||''} alt={`Miniatura de ${item.nombre||'producto'}`} loading="lazy"/>
+                ? <Image unoptimized width={800} height={600} src={imageUrl(item.imagen_thumb_path||item.imagen_path)||''} alt={`Miniatura de ${item.nombre||'producto'}`} loading="lazy"/>
                 : <span className="library-pending-image-empty">Sin imagen</span>}
               <small>{item.imagen_path?(imageBusy===`${invoice.id}-${index}`?'Actualizando imagen…':'Imagen lista'):'Sube una foto para este producto.'}</small>
             </div>

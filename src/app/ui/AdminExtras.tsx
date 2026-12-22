@@ -1,4 +1,7 @@
 'use client';
+
+// Supabase table typings are not generated in this project; these legacy row shapes are runtime-validated.
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { notificarIngresoFinanzas } from '@/lib/finanzasEventos';
@@ -8,6 +11,8 @@ const money=(n:number)=>`Q ${Number(n||0).toLocaleString('es-GT',{minimumFractio
 export default function AdminExtras({tab,schools,teachers,onSaved}:Props){
  const db=createClient();const [rows,setRows]=useState<any[]>([]);const [report,setReport]=useState<any[]>([]);const [month,setMonth]=useState(new Date().toISOString().slice(0,7));const [school,setSchool]=useState('');const [teacherSchool,setTeacherSchool]=useState('');const [busy,setBusy]=useState(false);const [error,setErrorState]=useState('');const [edit,setEdit]=useState('');const [movementView,setMovementView]=useState<'escuelas'|'clientes'>('escuelas');
  const setError=(message:string)=>{setErrorState(message);if(message)toast.error(message);};
+ // Tab, month and school are the changing inputs for these database requests.
+ // eslint-disable-next-line react-hooks/exhaustive-deps
  useEffect(()=>{if(tab==='reportes')loadReport();if(tab==='anulaciones')loadAnnulments();},[tab,month,school]);
  async function loadReport(){const {data,error}=await db.from('saldo_mensual').select('*').eq('periodo',`${month}-01`).order('maestro');if(error){setError(error.message);return;}setReport((data||[]).filter((r:any)=>!school||String(r.escuela_id)===school));}
  async function loadAnnulments(){const [c,a,cc,cp]=await Promise.all([db.from('consumos').select('id,fecha,catedratico,descripcion,monto,unidad,maestros(nombre)').eq('anulado',false).order('fecha',{ascending:false}).limit(100),db.from('asignaciones').select('id,periodo,monto,maestros(nombre),cheques(numero)').eq('anulada',false).order('creado_en',{ascending:false}).limit(100),db.from('consumos_clientes').select('id,cliente_id,fecha,descripcion,cantidad,unidad,clientes_individuales(nombre)').order('fecha',{ascending:false}).limit(100),db.from('liquidaciones_clientes').select('id,cliente_id,fecha,descripcion,monto,clientes_individuales(nombre)').order('fecha',{ascending:false}).limit(100)]);if(c.error||a.error||cc.error||cp.error){setError((c.error||a.error||cc.error||cp.error)?.message||'No se pudieron cargar los movimientos.');return;}setRows([{tipo:'consumo',items:c.data||[]},{tipo:'asignacion',items:a.data||[]},{tipo:'consumo_cliente',items:cc.data||[]},{tipo:'liquidacion_cliente',items:cp.data||[]}]);}

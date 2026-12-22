@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 
 type Quote = { id: number; numero: string; cliente: string; nit: string; articulos: unknown[]; moneda: 'GTQ' | 'USD'; total: number; estado: 'guardada' | 'finalizada'; creado_en: string };
@@ -36,7 +37,7 @@ export default function QuoteHistory() {
   });
 
   return <div className="installation-page">
-    <div className="installation-page-heading"><div><span className="installation-eyebrow">REGISTROS</span><h1>Historial de cotizaciones</h1><p>Consulta cotizaciones guardadas y retoma su edición cuando lo necesites.</p></div><a className="installation-primary-link" href="/instalaciones/cotizaciones">Nueva cotización <span>→</span></a></div>
+    <div className="installation-page-heading"><div><span className="installation-eyebrow">REGISTROS</span><h1>Historial de cotizaciones</h1><p>Consulta cotizaciones guardadas y retoma su edición cuando lo necesites.</p></div><Link className="installation-primary-link" href="/instalaciones/cotizaciones">Nueva cotización <span>→</span></Link></div>
     {error && <div className="installation-alert" role="alert">{error}</div>}
     <section className="outing-panel quote-filters" aria-label="Buscar cotizaciones">
       <label>Buscar por número o cliente<input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="COT-0001 o nombre del cliente" /></label>
@@ -45,7 +46,7 @@ export default function QuoteHistory() {
       <label>Hasta<input type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label>
     </section>
     <section className="outing-history quote-history"><div className="outing-history-heading"><div><span className="installation-eyebrow">COTIZACIONES</span><h2>Guardadas</h2></div><span>{quotes.length} {quotes.length === 1 ? 'registro' : 'registros'}</span></div>
-      {loading ? <div className="price-empty">Cargando cotizaciones…</div> : !filteredQuotes.length ? <div className="price-empty"><b>{quotes.length ? 'No hay cotizaciones que coincidan' : 'Aún no hay cotizaciones guardadas'}</b><span>{quotes.length ? 'Cambia los filtros de búsqueda.' : 'Al guardar una cotización, aparecerá en esta lista.'}</span>{!quotes.length && <a className="installation-primary-link" href="/instalaciones/cotizaciones">Crear cotización</a>}</div> : <div className="outing-list">{filteredQuotes.map((quote) => <article className="outing-card quote-history-card" key={quote.id}><div className="quote-history-main"><div><span className="installation-eyebrow">{quote.numero}</span><h3>{quote.cliente || 'Cliente sin nombre'}</h3><small>{new Date(quote.creado_en).toLocaleDateString('es-GT')} · {quote.articulos.length} artículos · {quote.estado === 'finalizada' ? 'Terminada' : 'Guardada'}</small></div><b>{money(quote.total, quote.moneda)}</b></div><div className="quote-history-actions"><a className="installation-primary-link" href={`/instalaciones/cotizaciones?editar=${quote.id}`}>Continuar editando <span>→</span></a>{quote.estado !== 'finalizada' && <button className="review-secondary" type="button" onClick={() => void finish(quote.id)}>Marcar terminada</button>}</div></article>)}</div>}
+      {loading ? <div className="price-empty">Cargando cotizaciones…</div> : !filteredQuotes.length ? <div className="price-empty"><b>{quotes.length ? 'No hay cotizaciones que coincidan' : 'Aún no hay cotizaciones guardadas'}</b><span>{quotes.length ? 'Cambia los filtros de búsqueda.' : 'Al guardar una cotización, aparecerá en esta lista.'}</span>{!quotes.length && <Link className="installation-primary-link" href="/instalaciones/cotizaciones">Crear cotización</Link>}</div> : <div className="outing-list">{filteredQuotes.map((quote) => <article className="outing-card quote-history-card" key={quote.id}><div className="quote-history-main"><div><span className="installation-eyebrow">{quote.numero}</span><h3>{quote.cliente || 'Cliente sin nombre'}</h3><small>{new Date(quote.creado_en).toLocaleDateString('es-GT')} · {quote.articulos.length} artículos · {quote.estado === 'finalizada' ? 'Terminada' : 'Guardada'}</small></div><b>{money(quote.total, quote.moneda)}</b></div><div className="quote-history-actions"><Link className="installation-primary-link" href={`/instalaciones/cotizaciones?editar=${quote.id}`}>Continuar editando <span>→</span></Link>{quote.estado !== 'finalizada' && <button className="review-secondary" type="button" onClick={() => void finish(quote.id)}>Marcar terminada</button>}</div></article>)}</div>}
     </section>
   </div>;
 }

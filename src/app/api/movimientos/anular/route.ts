@@ -34,7 +34,7 @@ export async function POST(request: Request) {
   if (movement[flag]) return NextResponse.json({ error: 'Este movimiento ya fue anulado.' }, { status: 409 });
 
   const { data: teacher } = await admin.from('maestros').select('escuela_id').eq('id', movement.maestro_id).single();
-  const escuelaId = (movement as any).escuela_id ?? teacher?.escuela_id;
+  const escuelaId = movement.escuela_id ?? teacher?.escuela_id;
 
   // El saldo puede no estar disponible (por ejemplo, maestro inactivo). La
   // anulación debe completarse de todos modos; la vista ya descuenta los

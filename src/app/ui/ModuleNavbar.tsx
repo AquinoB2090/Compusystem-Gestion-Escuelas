@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { MODULOS, type ModuloClave } from '@/lib/modulos';
 
 export type ModuleKey = ModuloClave;
@@ -11,7 +12,7 @@ export default function ModuleNavbar({ active, available = [active] }: { active:
       {keys.map((key) => {
         const item = MODULOS[key];
         const isActive = key === active;
-        return <a
+        return <Link
           key={key}
           href={item.href}
           className={`module-navbar-link${isActive ? ' active' : ''}`}
@@ -19,7 +20,7 @@ export default function ModuleNavbar({ active, available = [active] }: { active:
         >
           <span className="module-navbar-icon" aria-hidden="true">{item.icon}</span>
           <span>{item.label}</span>
-        </a>;
+        </Link>;
       })}
     </div>
   </nav>;

@@ -36,6 +36,11 @@
 
 .movement-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 
+/* Current browser defaults for keyboard focus and user motion preferences. */
+:root{color-scheme:light}
+:where(a,button,input,select,textarea,[tabindex]):focus-visible{outline:3px solid color-mix(in srgb,var(--blue) 72%,white);outline-offset:3px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
 /* Paleta de marca: Rich Black, Metallic Seaweed, Green Sheen, Opal y Champagne. */
 :root{--ink:#031926;--muted:#468189;--line:#9dbebb;--green:#468189;--green-dark:#031926;--green-pale:#9dbebb;--bg:#f4e9cd;--white:#fff;--orange:#77aca2;--blue:#468189;--palette-dark:#031926;--palette-teal:#468189;--palette-seaglass:#77aca2;--palette-opal:#9dbebb;--palette-champagne:#f4e9cd}
 body{background:var(--bg);color:var(--ink)}

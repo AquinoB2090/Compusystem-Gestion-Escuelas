@@ -119,10 +119,12 @@ export default function AdminClients() {
 
   useEffect(() => {
     void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- initial client data is fetched once on mount.
   }, []);
 
   useEffect(() => {
     if (selected) void loadReports(selected);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- selected client is the only changing input.
   }, [selected]);
 
   function openReportDialog(client: Client) {
@@ -499,7 +501,7 @@ export default function AdminClients() {
           <label>Nombre<input name="nombre" required /></label>
           <label>Teléfono<input name="telefono" type="tel" /></label>
           <label>Usuario<input name="usuario" required minLength={3} pattern="[a-zA-Z0-9._-]+" /></label>
-          <label>Contraseña<input name="password" type="password" required minLength={8} /></label>
+          <label>Contraseña<input name="password" type="password" autoComplete="new-password" required minLength={8} /></label>
           <div className="form-actions wide"><button className="button primary" disabled={busy}>Crear cliente y usuario</button></div>
         </form>
       </section>

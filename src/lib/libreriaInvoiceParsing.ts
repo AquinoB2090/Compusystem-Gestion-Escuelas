@@ -70,7 +70,7 @@ function findBarcodes(text:string):BarcodeMatch[]{
 
 function chooseBarcode(matches:BarcodeMatch[]):BarcodeMatch|null{
   if(!matches.length)return null;
-  return matches.find(match=>match.digits.length===13)||[...matches].sort((a,b)=>b.digits.length-a.digits.length||a.start-b.start)[0];
+  return matches.find(match=>match.digits.length===13)||matches.toSorted((a,b)=>b.digits.length-a.digits.length||a.start-b.start)[0];
 }
 
 function isPriceToken(value:string){

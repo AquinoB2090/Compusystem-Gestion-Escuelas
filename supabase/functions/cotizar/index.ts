@@ -218,7 +218,7 @@ Deno.serve(async (request: Request) => {
     else items.push({ precio_id: Number(row.precio_id), producto_id: Number(row.producto_id), categoria: row.categoria, descripcion: description, proveedor: row.proveedor, quantity, unit_price: unitPrice, purchase_price: row.costo_compra == null ? null : Number(row.costo_compra), moneda: row.moneda, line_total: Math.round(quantity * unitPrice * 100) / 100, condiciones: row.condiciones, option_group: optionGroup });
   }
   if (items.some((item) => item.quantity > 10000)) return json({ error: 'La cantidad total de un producto excede el límite.' }, 422);
-  const latestUserText = [...messages].reverse().find((message) => message.role === 'user')?.parts[0]?.text || '';
+  const latestUserText = messages.findLast((message) => message.role === 'user')?.parts[0]?.text || '';
   const comboQuery = /\bcombos?\b/i.test(latestUserText);
   const quoteQuery = /\b(cotiza|cotizar|cotización|cotizacion|presupuesto)\b/i.test(latestUserText);
   const suggestionIds = Array.isArray(result.suggestions) ? result.suggestions.map((entry: any) => Number(entry?.precio_id)) : [];

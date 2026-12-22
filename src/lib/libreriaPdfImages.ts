@@ -1,7 +1,6 @@
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import sharp from 'sharp';
 import { IMAGE_COMPRESSION } from '@/lib/imageCompression';
-import { matchInvoiceImages } from '@/lib/libreriaInvoiceImages';
 import type { ParsedInvoiceLine } from '@/lib/libreriaInvoiceParsing';
 import { createStorageAdminClient } from '@/lib/supabase/storageAdmin';
 

@@ -24,6 +24,8 @@ export default function AdminUsers({ schools }: { schools: { id: number; nombre:
       setError('No se pudo cargar la información. Revisa tu conexión.');
     }
   }
+  // The initial users request intentionally runs once on mount.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(()=>{void load();},[]);
   async function create(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); const form=event.currentTarget; setBusy(true);setError('');setNotice('');

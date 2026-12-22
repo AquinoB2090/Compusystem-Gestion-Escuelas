@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 
 type Provider = { id: number; nombre: string; contacto: string | null; activo: boolean };
-type MarginSetting = { margen_porcentaje: number | string | null };
 
 export default function ProvidersManager() {
   const supabase = useMemo(() => createClient(), []);
@@ -32,6 +31,8 @@ export default function ProvidersManager() {
     setLoading(false);
   }
 
+  // The initial provider load intentionally runs once on mount.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { void load(); }, []);
 
   async function saveMargin(event: React.FormEvent<HTMLFormElement>) {

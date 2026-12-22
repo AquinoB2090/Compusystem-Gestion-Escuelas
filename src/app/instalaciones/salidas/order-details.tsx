@@ -76,6 +76,8 @@ export default function OrderDetails({ order }: { order: Order }) {
     setChain((chainData || []) as ChainEntry[]);
     setPreviousOmitted((omittedData || []) as unknown as typeof previousOmitted);
   }
+  // The order id is the fetch key; load uses the stable Supabase client.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { void load(); }, [order.id]);
 
   async function addQuote() {

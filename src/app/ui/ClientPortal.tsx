@@ -1,4 +1,7 @@
 'use client';
+
+// Supabase table typings are not generated in this project; these legacy row shapes are runtime-validated.
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useMemo, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { toast } from './Toaster';
