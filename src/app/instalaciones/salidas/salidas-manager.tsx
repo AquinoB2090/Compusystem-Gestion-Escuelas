@@ -120,10 +120,15 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
     const form = new FormData(formElement);
     const hasInvoice = form.get('factura') === 'on';
     const nextStatus = form.get('estado_trabajo') === 'pendiente_cobro' ? 'pendiente_cobro' as const : 'finalizada' as const;
+    const trabajoRealizado = String(form.get('trabajo_realizado') || '').trim();
+    if (!trabajoRealizado) {
+      setError('Describe el trabajo realizado antes de finalizar la orden.');
+      return;
+    }
     const payload = {
       estado: nextStatus,
       fecha_fin: new Date().toISOString(),
-      trabajo_realizado: String(form.get('trabajo_realizado') || '').trim(),
+      trabajo_realizado: trabajoRealizado,
       cobrado: Number(form.get('cobrado') || 0),
       invertido: Number(form.get('invertido')),
       factura: hasInvoice,
@@ -213,7 +218,7 @@ export default function OutingsManager({ initialOutings }: { initialOutings: Ins
         {orderDetails(outing)}
         {editFields(outing)}
         {finishingId === outing.id ? <form className="outing-form outing-finish-form" onSubmit={event => finishOuting(event, outing)}>
-          <label className="outing-wide">Trabajo realizado<textarea name="trabajo_realizado" maxLength={4000} rows={3} placeholder="Describe la instalación o el trabajo realizado" /></label>
+          <label className="outing-wide">Trabajo realizado *<textarea name="trabajo_realizado" required maxLength={4000} rows={3} placeholder="Describe la instalación o el trabajo realizado" /></label>
           <label>Cuánto se cobró (Q)<input name="cobrado" type="number" min="0" step="0.01" placeholder={endingAs === 'pendiente_cobro' ? 'Vacío si aún no han pagado' : '0.00'} /></label>
           <label>Cuánto se invirtió (Q)<input name="invertido" type="number" min="0" step="0.01" placeholder="0.00" /></label>
           <label>Estado al terminar<select name="estado_trabajo" value={endingAs} onChange={(event) => setEndingAs(event.target.value as 'pendiente_cobro' | 'finalizada')}><option value="pendiente_cobro">Trabajo terminado · cobro pendiente</option><option value="finalizada">Trabajo y cobro realizados</option></select></label>
