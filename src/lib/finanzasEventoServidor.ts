@@ -29,6 +29,7 @@ export type SesionLike = {
 
 export type DependenciasEventoFinanzas = {
   obtenerFechaReversion?: () => string;
+  clienteFinanzas?: ClienteSupabaseFinanzas;
 };
 
 export function moduloValido(valor: unknown): valor is ModuloIngreso {
@@ -43,8 +44,8 @@ export function idValido(valor: unknown): number | null {
 // Ejecuta sincronizaci?n autom?tica en servidor.
 // - Autentica/autoriza por sesi?n (admin o ventas) y verifica acceso al registro origen por RLS.
 // - No acepta importes del cliente; deriva todo desde BD usando la sesi?n autenticada.
-// - Usa la sesi?n autenticada (no service role) para que auth.uid() quede registrado en el asiento
-//   y para respetar RLS. Requiere migraci?n M2 para que el rol ventas pueda ejecutar RPCs autom?ticas.
+// - Usa service role solo para las RPCs financieras de servidor, pasando el actor autenticado a
+//   funciones restringidas a service_role. La lectura de origen siempre usa RLS de la sesi?n.
 export async function ejecutarEventoFinanzasServidor(
   session: SesionLike,
   modulo: unknown,
@@ -70,17 +71,18 @@ export async function ejecutarEventoFinanzasServidor(
     return { ok: false, aviso: 'No se encontr? el registro indicado.', status: 404 };
   }
 
-  const db = session as unknown as ClienteSupabaseFinanzas;
+  const db = dependencias.clienteFinanzas ?? session as unknown as ClienteSupabaseFinanzas;
+  const opcionesEvento = dependencias.clienteFinanzas ? { actorId: user.id } : undefined;
   const avisos: string[] = [];
   const fechaReversion = dependencias.obtenerFechaReversion?.() ?? fechaActualGuatemala();
   try {
-    await sincronizarIngresoPorEvento(crearAdaptadorIngresosSupabase(db), { modulo, id, fechaReversion });
+    await sincronizarIngresoPorEvento(crearAdaptadorIngresosSupabase(db, opcionesEvento), { modulo, id, fechaReversion });
   } catch (error) {
     avisos.push(aviso(mensajeDe(error), 'el asiento autom?tico de ingreso'));
   }
   if (modulo === 'instalacion') {
     try {
-      await sincronizarCostoInstalacionPorEvento(crearAdaptadorCostosInstalacionesSupabase(db), { id, fechaReversion });
+      await sincronizarCostoInstalacionPorEvento(crearAdaptadorCostosInstalacionesSupabase(db, opcionesEvento), { id, fechaReversion });
     } catch (error) {
       avisos.push(aviso(mensajeDe(error), 'el asiento autom?tico de costo de instalaci?n'));
     }

@@ -1,29 +1,29 @@
 begin;
 
--- M2: permite contabilizaci?n autom?tica de or?genes operativos (escuelas/libreria/instalacion)
--- para usuarios con rol ventas (y admin), manteniendo admin-only para asientos manuales.
--- Tambi?n permite a ventas leer cuentas/asientos/partidas necesarios para la sincronizaci?n
--- autom?tica server-side (solo lectura). No cambia tablas operativas ni datos.
+-- M2: permite contabilizacion automatica de origenes operativos desde funciones de servidor.
+-- Los usuarios authenticated siguen siendo admin-only para las RPC generales. Los endpoints
+-- validan el perfil y el acceso RLS al origen antes de llamar las RPC de evento con service_role.
+-- No cambia tablas operativas ni datos.
 -- Requiere aplicar esta migraci?n para que usuarios con rol ventas no queden con asientos pendientes.
 
 create or replace function public.finanzas_publicar_asiento(p_asiento_id bigint)
 returns void language plpgsql security definer set search_path = public as $$
-declare v_fecha date; v_estado text; v_debe numeric(16,2); v_haber numeric(16,2); v_count integer; v_origen_modulo text; v_rol text; v_auth_role text;
+declare v_fecha date; v_estado text; v_debe numeric(16,2); v_haber numeric(16,2); v_count integer; v_origen_modulo text; v_reversa_de_id bigint; v_rol text; v_auth_role text;
 begin
   v_auth_role := coalesce(auth.role(), '');
   select rol into v_rol from perfiles where id=auth.uid() and activo=true;
-  select fecha, estado, origen_modulo into v_fecha, v_estado, v_origen_modulo from finanzas_asientos where id=p_asiento_id for update;
+  select fecha, estado, origen_modulo, reversa_de_id into v_fecha, v_estado, v_origen_modulo, v_reversa_de_id from finanzas_asientos where id=p_asiento_id for update;
   if not found or v_estado <> 'borrador' then raise exception 'Asiento inexistente o ya contabilizado' using errcode='23514'; end if;
   if v_auth_role = 'service_role' then
-    if v_origen_modulo not in ('escuelas','libreria','instalacion') then
-      raise exception 'Solo administraci?n puede contabilizar asientos manuales' using errcode='42501';
-    end if;
-  elsif v_rol in ('admin','ventas') then
-    if v_rol <> 'admin' and v_origen_modulo not in ('escuelas','libreria','instalacion') then
+    if v_origen_modulo not in ('escuelas','libreria','instalacion') and not (
+      v_origen_modulo='manual' and v_reversa_de_id is not null and exists (
+        select 1 from finanzas_asientos original where original.id=v_reversa_de_id and original.origen_modulo in ('escuelas','libreria','instalacion')
+      )
+    ) then
       raise exception 'Solo administraci?n puede contabilizar asientos manuales' using errcode='42501';
     end if;
   else
-    raise exception 'Solo administraci?n o ventas autorizadas puede contabilizar asientos' using errcode='42501';
+    if v_rol <> 'admin' then raise exception 'Solo administraci?n puede contabilizar asientos' using errcode='42501'; end if;
   end if;
   if not exists (select 1 from finanzas_periodos where estado='abierto' and fecha_inicio<=v_fecha and fecha_fin>=v_fecha) then
     raise exception 'La fecha debe pertenecer a un periodo abierto' using errcode='23514';
@@ -49,12 +49,8 @@ begin
     if p_origen_modulo not in ('escuelas','libreria','instalacion') then
       raise exception 'Solo administraci?n puede registrar asientos manuales' using errcode='42501';
     end if;
-  elsif v_rol in ('admin','ventas') then
-    if v_rol <> 'admin' and p_origen_modulo not in ('escuelas','libreria','instalacion') then
-      raise exception 'Solo administraci?n puede registrar asientos manuales' using errcode='42501';
-    end if;
   else
-    raise exception 'Solo administraci?n o ventas autorizadas puede registrar asientos' using errcode='42501';
+    if v_rol <> 'admin' then raise exception 'Solo administraci?n puede registrar asientos' using errcode='42501'; end if;
   end if;
   if jsonb_typeof(p_partidas)<>'array' or jsonb_array_length(p_partidas)<2 or jsonb_array_length(p_partidas)>200 then
     raise exception 'El asiento requiere entre 2 y 200 partidas' using errcode='22023';
@@ -85,12 +81,8 @@ begin
     if v_asiento.origen_modulo not in ('escuelas','libreria','instalacion') then
       raise exception 'Solo administraci?n puede revertir asientos manuales' using errcode='42501';
     end if;
-  elsif v_rol in ('admin','ventas') then
-    if v_rol <> 'admin' and v_asiento.origen_modulo not in ('escuelas','libreria','instalacion') then
-      raise exception 'Solo administraci?n puede revertir asientos manuales' using errcode='42501';
-    end if;
   else
-    raise exception 'Solo administraci?n o ventas autorizadas puede revertir asientos' using errcode='42501';
+    if v_rol <> 'admin' then raise exception 'Solo administraci?n puede revertir asientos' using errcode='42501'; end if;
   end if;
   if not exists (select 1 from finanzas_periodos where estado='abierto' and fecha_inicio<=p_fecha and fecha_fin>=p_fecha) then raise exception 'La reversi?n debe quedar en un periodo abierto' using errcode='23514'; end if;
   insert into finanzas_asientos(fecha,descripcion,estado,origen_modulo,origen_id,reversa_de_id,moneda,creado_por)
@@ -104,17 +96,57 @@ $$;
 revoke all on function public.finanzas_revertir_asiento(bigint,date,text) from public, anon;
 grant execute on function public.finanzas_revertir_asiento(bigint,date,text) to authenticated;
 
--- Lectura m?nima para que ventas pueda ejecutar sincronizaci?n autom?tica (solo cuentas/asientos/partidas).
+-- Wrappers de servidor para ventas/admin. Solo service_role puede llamarlos y el actor se
+-- valida contra perfiles antes de setear auth.uid() para conservar auditoria del usuario real.
+create or replace function public.finanzas_registrar_asiento_evento(p_actor_id uuid,p_fecha date,p_descripcion text,p_origen_modulo text,p_origen_id text,p_partidas jsonb)
+returns bigint language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce(auth.role(),'') <> 'service_role' then raise exception 'Solo el servidor puede registrar eventos financieros' using errcode='42501'; end if;
+  if not exists (select 1 from perfiles where id=p_actor_id and activo=true and rol in ('admin','ventas')) then
+    raise exception 'El usuario del evento no esta activo o no tiene permiso' using errcode='42501';
+  end if;
+  if p_origen_modulo not in ('escuelas','libreria','instalacion') then raise exception 'Origen operativo no permitido' using errcode='42501'; end if;
+  perform set_config('request.jwt.claim.sub',p_actor_id::text,true);
+  perform set_config('request.jwt.claims',jsonb_set(coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb),'{sub}',to_jsonb(p_actor_id::text),true)::text,true);
+  return finanzas_registrar_asiento(p_fecha,p_descripcion,p_origen_modulo,p_origen_id,p_partidas);
+end;
+$$;
+revoke all on function public.finanzas_registrar_asiento_evento(uuid,date,text,text,text,jsonb) from public, anon, authenticated;
+grant execute on function public.finanzas_registrar_asiento_evento(uuid,date,text,text,text,jsonb) to service_role;
+
+create or replace function public.finanzas_publicar_asiento_evento(p_actor_id uuid,p_asiento_id bigint)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce(auth.role(),'') <> 'service_role' then raise exception 'Solo el servidor puede publicar eventos financieros' using errcode='42501'; end if;
+  if not exists (select 1 from perfiles where id=p_actor_id and activo=true and rol in ('admin','ventas')) then
+    raise exception 'El usuario del evento no esta activo o no tiene permiso' using errcode='42501';
+  end if;
+  perform set_config('request.jwt.claim.sub',p_actor_id::text,true);
+  perform set_config('request.jwt.claims',jsonb_set(coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb),'{sub}',to_jsonb(p_actor_id::text),true)::text,true);
+  perform finanzas_publicar_asiento(p_asiento_id);
+end;
+$$;
+revoke all on function public.finanzas_publicar_asiento_evento(uuid,bigint) from public, anon, authenticated;
+grant execute on function public.finanzas_publicar_asiento_evento(uuid,bigint) to service_role;
+
+create or replace function public.finanzas_revertir_asiento_evento(p_actor_id uuid,p_asiento_id bigint,p_fecha date,p_motivo text)
+returns bigint language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce(auth.role(),'') <> 'service_role' then raise exception 'Solo el servidor puede revertir eventos financieros' using errcode='42501'; end if;
+  if not exists (select 1 from perfiles where id=p_actor_id and activo=true and rol in ('admin','ventas')) then
+    raise exception 'El usuario del evento no esta activo o no tiene permiso' using errcode='42501';
+  end if;
+  perform set_config('request.jwt.claim.sub',p_actor_id::text,true);
+  perform set_config('request.jwt.claims',jsonb_set(coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb),'{sub}',to_jsonb(p_actor_id::text),true)::text,true);
+  return finanzas_revertir_asiento(p_asiento_id,p_fecha,p_motivo);
+end;
+$$;
+revoke all on function public.finanzas_revertir_asiento_evento(uuid,bigint,date,text) from public, anon, authenticated;
+grant execute on function public.finanzas_revertir_asiento_evento(uuid,bigint,date,text) to service_role;
+
+-- Ventas no necesita lectura directa de cuentas, asientos ni partidas; el servidor opera con clave secreta.
 drop policy if exists finanzas_cuentas_ventas_read on public.finanzas_cuentas;
-create policy finanzas_cuentas_ventas_read on public.finanzas_cuentas for select to authenticated
-  using (exists (select 1 from public.perfiles p where p.id = auth.uid() and p.activo = true and p.rol in ('admin','ventas')));
-
 drop policy if exists finanzas_asientos_ventas_read on public.finanzas_asientos;
-create policy finanzas_asientos_ventas_read on public.finanzas_asientos for select to authenticated
-  using (exists (select 1 from public.perfiles p where p.id = auth.uid() and p.activo = true and p.rol in ('admin','ventas')));
-
 drop policy if exists finanzas_partidas_ventas_read on public.finanzas_partidas;
-create policy finanzas_partidas_ventas_read on public.finanzas_partidas for select to authenticated
-  using (exists (select 1 from public.perfiles p where p.id = auth.uid() and p.activo = true and p.rol in ('admin','ventas')));
 
 commit;
