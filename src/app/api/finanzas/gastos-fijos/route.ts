@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { autorizarFinanzas, cuentaPorId, idFin, montoFin, textoFin } from '@/lib/finanzasAcceso';
 
-// Gastos fijos: alta, listado y baja lógica. No genera asiento: es compromiso periódico.
+// Plantillas recurrentes; los importes reales y sus asientos se gestionan por separado.
 const PERIODICIDADES = ['semanal', 'quincenal', 'mensual', 'anual'];
 const GASTOS_FIJOS: Record<string, 'mensual' | 'diaria'> = {
   Luz: 'mensual',
