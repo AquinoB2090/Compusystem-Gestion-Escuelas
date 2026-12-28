@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS public.finanzas_cierres_caja (
     egresos NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (egresos >= 0),
     saldo_esperado NUMERIC(14,2) GENERATED ALWAYS AS (saldo_inicial + ingresos - egresos) STORED,
     saldo_contado NUMERIC(14,2) CHECK (saldo_contado IS NULL OR saldo_contado >= 0),
-    diferencia NUMERIC(14,2) GENERATED ALWAYS AS (saldo_contado - saldo_esperado) STORED,
+    diferencia NUMERIC(14,2) GENERATED ALWAYS AS (saldo_contado - (saldo_inicial + ingresos - egresos)) STORED,
     estado TEXT NOT NULL CHECK (estado IN ('abierto', 'cerrado')),
     abierto_por UUID NOT NULL REFERENCES public.perfiles(id) ON DELETE RESTRICT,
     cerrado_por UUID REFERENCES public.perfiles(id) ON DELETE RESTRICT,
