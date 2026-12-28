@@ -11,6 +11,7 @@ export const metadata: Metadata = { title: 'Finanzas · Compusystem', descriptio
 
 const SECCIONES = [
   { href: '/finanzas', label: 'Resumen' },
+  { href: '/finanzas/control-diario', label: 'Control diario' },
   { href: '/finanzas/otros-ingresos', label: 'Otros ingresos' },
   { href: '/finanzas/contabilidad', label: 'Contabilidad' },
   { href: '/finanzas/costos', label: 'Costos' },
