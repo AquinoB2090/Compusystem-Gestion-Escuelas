@@ -30,6 +30,9 @@ CREATE TABLE IF NOT EXISTS public.finanzas_cierres_caja (
 -- Enable row-level security
 ALTER TABLE public.finanzas_cierres_caja ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS finanzas_cierres_caja_admin_read
+    ON public.finanzas_cierres_caja;
+
 -- SELECT is allowed only for active admin profiles
 CREATE POLICY finanzas_cierres_caja_admin_read ON public.finanzas_cierres_caja
     FOR SELECT TO authenticated
