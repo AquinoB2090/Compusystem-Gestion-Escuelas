@@ -27,6 +27,17 @@ interface ControlDiarioManagerProps {
   hoy: string;
 }
 
+async function errorDeRespuesta(response: Response, fallback: string): Promise<string> {
+  try {
+    const body: { error?: unknown; message?: unknown } = await response.json();
+    if (typeof body.error === 'string') return body.error;
+    if (typeof body.message === 'string') return body.message;
+  } catch {
+    // La respuesta puede no incluir JSON.
+  }
+  return fallback;
+}
+
 const ControlDiarioManager: React.FC<ControlDiarioManagerProps> = ({ hoy }) => {
   const [fecha, setFecha] = useState(hoy);
   const [data, setData] = useState<ControlDiarioData | null>(null);
@@ -41,7 +52,7 @@ const ControlDiarioManager: React.FC<ControlDiarioManagerProps> = ({ hoy }) => {
   const fetchData = async (date: string) => {
     setLoading(true);
     setError(null);
-    setNotice(null);
+    setData(null);
     try {
       const response = await fetch(`/api/finanzas/control-diario?fecha=${date}`);
       if (!response.ok) {
@@ -51,7 +62,7 @@ const ControlDiarioManager: React.FC<ControlDiarioManagerProps> = ({ hoy }) => {
           if (typeof errorData.error === 'string') {
             apiError = errorData.error;
           }
-        } catch (e) {
+        } catch {
           // Ignore JSON parsing errors
         }
         throw new Error(apiError || `Error HTTP: ${response.status} ${response.statusText}`);
@@ -89,7 +100,7 @@ const ControlDiarioManager: React.FC<ControlDiarioManagerProps> = ({ hoy }) => {
     if (!data || data.registro !== null) return;
 
     const saldoInicialNum = Number(saldoInicialInput);
-    if (isNaN(saldoInicialNum) || saldoInicialNum < 0) {
+    if (!Number.isFinite(saldoInicialNum) || saldoInicialNum < 0 || saldoInicialNum > 9999999999.99) {
         setError("Por favor, ingrese un saldo inicial válido.");
         return;
     }
@@ -105,11 +116,10 @@ const ControlDiarioManager: React.FC<ControlDiarioManagerProps> = ({ hoy }) => {
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.message || `Error al abrir: ${response.status}`);
+        throw new Error(await errorDeRespuesta(response, `No se pudo abrir el control (${response.status}).`));
       }
 
-      setNotice('Control diario abierto con éxito. Recargando datos...');
+      setNotice('Control diario abierto.');
       await fetchData(fecha);
 
     } catch (e) {
@@ -143,11 +153,10 @@ if (saldoContadoInput === '' || !Number.isFinite(saldoContado) || saldoContado <
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.message || `Error al cerrar: ${response.status}`);
+        throw new Error(await errorDeRespuesta(response, `No se pudo cerrar el control (${response.status}).`));
       }
 
-      setNotice('Control diario cerrado con éxito. Recargando datos...');
+      setNotice('Control diario cerrado.');
       await fetchData(fecha);
 
     } catch (e) {
@@ -161,9 +170,8 @@ if (saldoContadoInput === '' || !Number.isFinite(saldoContado) || saldoContado <
     }
   };
 
-  if (loading) return <div className="fin-aviso">Cargando datos...</div>;
-  if (error) return <div className="fin-error">Error: {error}</div>;
-  if (!data) return <div className="fin-error">No se pudieron cargar los datos. Verifique la conexión.</div>;
+  if (loading && !data) return <div className="fin-aviso fin-nota" role="status">Cargando el control de caja...</div>;
+  if (!data) return <div className="fin-error" role="alert">{error ?? 'No se pudieron cargar los datos. Verifica la conexión.'}</div>;
 
   const { registro, totales_vivos } = data;
   const isRegistroExistente = registro !== null;
@@ -177,62 +185,88 @@ if (saldoContadoInput === '' || !Number.isFinite(saldoContado) || saldoContado <
 
   return (
     <div className="fin-seccion">
-      <h2 className="fin-heading">Control Diario de Finanzas</h2>
-      <div className="fin-date-bar">
-        <label htmlFor="fecha-select">Fecha: </label>
-        <input
-          id="fecha-select"
-          type="date"
-          value={fecha}
-          onChange={(e) => setFecha(e.target.value)}
-          disabled={loading || isSubmitting}
-        />
+      <div className="fin-control-intro">
+        <div>
+          <span className="fin-eyebrow">Caja diaria</span>
+          <h1>Control diario</h1>
+          <p>Registra la apertura, revisa los movimientos y concilia el efectivo al cierre.</p>
+        </div>
+        <div className="fin-control-date">
+          <label htmlFor="fecha-select">Fecha del control</label>
+          <input
+            id="fecha-select"
+            type="date"
+            value={fecha}
+            onChange={(e) => {
+              const nextDate = e.target.value;
+              if (nextDate) {
+                setNotice(null);
+                setFecha(nextDate);
+              }
+            }}
+            disabled={loading || isSubmitting}
+          />
+        </div>
       </div>
 
       {notice && <div className="fin-aviso">{notice}</div>}
       {error && <div className="fin-error">{error}</div>}
+      {loading && <div className="fin-aviso fin-nota" role="status">Actualizando movimientos...</div>}
 
       {isNuevo && (
         <>
-          <div className="fin-kpi-grid">
+          <div className="fin-control-status"><span />Pendiente de apertura</div>
+          <div className="fin-control-metrics">
             <div className="fin-kpi-card">
-              <span className="fin-kpi-label">Ingresos Vivos</span>
+              <span className="fin-kpi-label">Ingresos del día</span>
               <span className="fin-kpi-value">{quetzal(totales_vivos.ingresos)}</span>
             </div>
             <div className="fin-kpi-card">
-              <span className="fin-kpi-label">Egresos Vivos</span>
+              <span className="fin-kpi-label">Egresos del día</span>
               <span className="fin-kpi-value">{quetzal(totales_vivos.egresos)}</span>
             </div>
           </div>
-          <div className="fin-form">
-            <label htmlFor="saldo-inicial">Saldo Inicial:</label>
+          <div className="fin-control-panel">
+            <div className="fin-control-panel-copy">
+              <h2>Apertura de caja</h2>
+              <p>Cuenta el efectivo disponible al iniciar el día. Los ingresos y egresos se toman del libro mayor.</p>
+            </div>
+            <div className="fin-control-form">
+            <label className="fin-control-field" htmlFor="saldo-inicial">Saldo inicial contado <span>(Q)</span>
             <input
               id="saldo-inicial"
               type="number"
+              min="0"
+              max="9999999999.99"
+              step="0.01"
+              placeholder="Ej. 250.00"
               value={saldoInicialInput}
               onChange={(e) => setSaldoInicialInput(e.target.value)}
               disabled={isSubmitting}
             />
-            <button className="fin-boton-primario" onClick={handleOpen} disabled={isSubmitting || !saldoInicialInput}>
-              {isSubmitting ? 'Guardando...' : 'Abrir Control Diario'}
+            </label>
+            <button className="fin-boton fin-control-action" onClick={handleOpen} disabled={isSubmitting || saldoInicialInput === ''}>
+              {isSubmitting ? 'Guardando...' : 'Registrar apertura'}
             </button>
+            </div>
           </div>
         </>
       )}
 
       {isAbierto && (
         <>
-          <div className="fin-kpi-grid">
+          <div className="fin-control-status fin-control-status-open"><span />Caja abierta</div>
+          <div className="fin-control-metrics">
             <div className="fin-kpi-card">
               <span className="fin-kpi-label">Saldo Inicial</span>
               <span className="fin-kpi-value">{quetzal(registro.saldo_inicial)}</span>
             </div>
             <div className="fin-kpi-card">
-              <span className="fin-kpi-label">Ingresos Vivos</span>
+              <span className="fin-kpi-label">Ingresos del día</span>
               <span className="fin-kpi-value">{quetzal(totales_vivos.ingresos)}</span>
             </div>
             <div className="fin-kpi-card">
-              <span className="fin-kpi-label">Egresos Vivos</span>
+              <span className="fin-kpi-label">Egresos del día</span>
               <span className="fin-kpi-value">{quetzal(totales_vivos.egresos)}</span>
             </div>
             <div className="fin-kpi-card">
@@ -240,32 +274,58 @@ if (saldoContadoInput === '' || !Number.isFinite(saldoContado) || saldoContado <
               <span className="fin-kpi-value">{quetzal(saldoEsperado)}</span>
             </div>
           </div>
-          <div className="fin-form">
-            <label htmlFor="saldo-contado">Saldo Contado:</label>
+          <div className="fin-control-panel">
+            <div className="fin-control-panel-copy">
+              <h2>Cierre de caja</h2>
+              <p>Cuenta el efectivo disponible y compara el resultado con el saldo esperado.</p>
+            </div>
+            <div className="fin-control-form fin-control-close-form">
+            <label className="fin-control-field" htmlFor="saldo-contado">Saldo contado al cierre <span>(Q)</span>
             <input
               id="saldo-contado"
               type="number"
+              min="0"
+              max="9999999999.99"
+              step="0.01"
+              placeholder="Ej. 325.50"
               value={saldoContadoInput}
               onChange={(e) => setSaldoContadoInput(e.target.value)}
               disabled={isSubmitting}
             />
-            <label htmlFor="observaciones">Observaciones:</label>
+            </label>
+            <label className="fin-control-field" htmlFor="observaciones">Observaciones <span>(opcional)</span>
             <textarea
               id="observaciones"
+              maxLength={500}
               value={observaciones}
               onChange={(e) => setObservaciones(e.target.value)}
               disabled={isSubmitting}
             />
-            <button className="fin-boton-primario" onClick={handleClose} disabled={isSubmitting}>
-              {isSubmitting ? 'Guardando...' : 'Cerrar Control Diario'}
+            </label>
+            <button className="fin-boton fin-control-action" onClick={handleClose} disabled={isSubmitting || saldoContadoInput === ''}>
+              {isSubmitting ? 'Guardando...' : 'Cerrar y guardar caja'}
             </button>
+            </div>
           </div>
         </>
       )}
 
       {isCerrado && (
         <>
-          <div className="fin-kpi-grid">
+          <div className="fin-control-status fin-control-status-closed"><span />Caja cerrada</div>
+          <div className="fin-control-metrics fin-control-metrics-closed">
+            <div className="fin-kpi-card">
+              <span className="fin-kpi-label">Saldo Inicial</span>
+              <span className="fin-kpi-value">{quetzal(registro.saldo_inicial)}</span>
+            </div>
+            <div className="fin-kpi-card">
+              <span className="fin-kpi-label">Ingresos</span>
+              <span className="fin-kpi-value">{quetzal(registro.ingresos)}</span>
+            </div>
+            <div className="fin-kpi-card">
+              <span className="fin-kpi-label">Egresos</span>
+              <span className="fin-kpi-value">{quetzal(registro.egresos)}</span>
+            </div>
             <div className="fin-kpi-card">
               <span className="fin-kpi-label">Saldo Esperado</span>
               <span className="fin-kpi-value">{quetzal(saldoEsperado)}</span>
@@ -279,7 +339,7 @@ if (saldoContadoInput === '' || !Number.isFinite(saldoContado) || saldoContado <
               <span className="fin-kpi-value">{registro.diferencia !== null ? quetzal(registro.diferencia) : 'N/A'}</span>
             </div>
           </div>
-          <div className="fin-aviso">Control diario cerrado. No hay acciones disponibles para esta fecha.</div>
+          <div className="fin-aviso fin-nota">El cierre quedó guardado y sus importes son de solo lectura.</div>
         </>
       )}
     </div>

@@ -15,11 +15,11 @@ export async function GET(request: Request) {
   if (requestedDate && !esISODate(requestedDate)) {
     return NextResponse.json({ error: 'Fecha inválida' }, { status: 400 });
   }
-  const fecha = requestedDate ?? guatemalaToday;
+  const fecha = requestedDate || guatemalaToday;
 
   try {
     // Validate date and get single row
-    const registroRes = await session.from('finanzas_cierres_caja').select('fecha, estado, saldo_inicial, ingresos, egresos, saldo_esperado, saldo_contado').eq('fecha', fecha).maybeSingle();
+    const registroRes = await session.from('finanzas_cierres_caja').select('fecha, estado, saldo_inicial, ingresos, egresos, saldo_esperado, saldo_contado, diferencia').eq('fecha', fecha).maybeSingle();
     if (registroRes.error) return NextResponse.json({ error: registroRes.error }, { status: 500 });
     const registro = registroRes.data;
 

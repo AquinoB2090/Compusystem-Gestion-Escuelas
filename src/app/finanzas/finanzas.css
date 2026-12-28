@@ -163,6 +163,33 @@
 .fin-aviso{padding:11px 14px;border-radius:10px;font-size:12px;line-height:1.5;margin:0}
 .fin-error{background:var(--fin-danger-bg);color:var(--fin-danger);border:1px solid #f4cccc}
 .fin-nota{background:#eef6fa;color:#1e4d63;border:1px solid #cee3ec}
+.fin-control-intro{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap;margin-bottom:18px}
+.fin-control-intro h1{margin:5px 0 4px;font-size:28px;line-height:1.15;letter-spacing:-.02em;color:var(--fin-ink)}
+.fin-control-intro p{margin:0;color:var(--fin-muted);font-size:13px;line-height:1.5}
+.fin-control-date{display:grid;gap:5px;min-width:190px;color:#486073;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
+.fin-control-date input{box-sizing:border-box;min-width:0;padding:9px 11px;border:1px solid #c9d8dc;border-radius:8px;background:#fff;color:var(--fin-ink);font-size:13px}
+.fin-control-status{display:inline-flex;align-items:center;gap:8px;margin:0 0 12px;padding:7px 11px;border:1px solid #edd7a4;border-radius:999px;background:#fff9e9;color:#755516;font-size:11px;font-weight:700}
+.fin-control-status span{width:8px;height:8px;border-radius:50%;background:#d29317}
+.fin-control-status-open{border-color:#b9ddd0;background:#f1faf6;color:#17634d}
+.fin-control-status-open span{background:#16805e}
+.fin-control-status-closed{border-color:#cbdbe4;background:#f3f8fb;color:#31556a}
+.fin-control-status-closed span{background:#427f9d}
+.fin-control-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:16px}
+.fin-control-metrics .fin-kpi-card{min-width:0;gap:8px;padding:16px}
+.fin-control-metrics .fin-kpi-label{font-size:10px;line-height:1.4}
+.fin-control-metrics .fin-kpi-value{font-size:22px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.fin-control-panel{display:grid;gap:16px;padding:19px;border:1px solid var(--fin-line);border-radius:var(--fin-radius);background:#fff;box-shadow:var(--fin-shadow)}
+.fin-control-panel-copy h2{margin:0 0 4px;color:var(--fin-ink);font-size:16px}
+.fin-control-panel-copy p{margin:0;color:var(--fin-muted);font-size:12px;line-height:1.5}
+.fin-control-form{display:grid;grid-template-columns:minmax(220px,1fr) auto;align-items:end;gap:12px;max-width:760px}
+.fin-control-close-form{grid-template-columns:minmax(180px,.8fr) minmax(240px,1.2fr) auto;max-width:none}
+.fin-control-field{display:grid;gap:6px;min-width:0;color:#486073;font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase}
+.fin-control-field span{color:var(--fin-muted);font-weight:500}
+.fin-control-field input,.fin-control-field textarea{box-sizing:border-box;width:100%;min-width:0;padding:10px 11px;border:1px solid #c9d8dc;border-radius:8px;background:#fff;color:var(--fin-ink);font:inherit;font-size:13px;letter-spacing:normal;text-transform:none}
+.fin-control-field textarea{min-height:42px;resize:vertical}
+.fin-control-field input:focus,.fin-control-field textarea:focus,.fin-control-date input:focus{outline:2px solid #79b9bf;outline-offset:1px}
+.fin-control-action{min-height:40px;white-space:nowrap}
+.fin-control-action:disabled{opacity:.5;cursor:not-allowed}
 .fin-vacio{padding:18px;border:1px dashed #c8d8dc;border-radius:10px;color:var(--fin-muted);font-size:12px;background:#f8fbfb;margin:0}
 .fin-tabla-wrap{width:100%;max-width:100%;overflow:auto;border:1px solid var(--fin-line);border-radius:12px;background:#fff;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
 .fin-tabla{width:100%;border-collapse:collapse;font-size:12px;color:var(--fin-ink)}
@@ -209,6 +236,12 @@
   .fin-form,.fin-forma .fin-fila{grid-template-columns:1fr}
   .fin-controles{display:grid;grid-template-columns:1fr;width:100%}
   .fin-controles button,.fin-form>.fin-boton{width:100%;min-height:42px}
+  .fin-control-intro{align-items:stretch}
+  .fin-control-intro h1{font-size:23px}
+  .fin-control-date{width:100%}
+  .fin-control-form,.fin-control-close-form{grid-template-columns:1fr;max-width:none}
+  .fin-control-action{width:100%;min-height:42px}
+  .fin-control-panel{padding:15px}
   .fin-mov-search,.fin-mov-search input{width:100%;min-width:0}
   .fin-tabla{min-width:640px}
   .fin-kpi-value{font-size:21px}
